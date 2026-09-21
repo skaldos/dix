@@ -1,0 +1,22 @@
+[knot]
+id = "roba_management"
+
+[fields.create]
+strand = "create_request"
+handler = "create"
+
+[fields.create_context]
+strand = "create_context_request"
+handler = "create_context"
+
+[fields.assign]
+strand = "assign_request"
+handler = "assign"
+
+[fields.rebind]
+strand = "rebind_request"
+handler = "rebind"
+
+[fields.detach]
+strand = "detach_request"
+handler = "detach"

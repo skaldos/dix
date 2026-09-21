@@ -12,10 +12,7 @@ from dix.core import ApplicationComponent, ModuleComponent, create_core_componen
 from dix.core.application import ApplicationInstanceSpec, ApplicationRuntimeContext
 from dix.modules import first_party_module_path
 
-_RUNTIME_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "modules/dix/roba/apps/managed/runtime.py"
-)
+_RUNTIME_PATH = Path(__file__).resolve().parents[1] / "modules/dix/roba/apps/managed/runtime.py"
 _RUNTIME_SPEC = importlib.util.spec_from_file_location("dix_managed_test_runtime", _RUNTIME_PATH)
 assert _RUNTIME_SPEC is not None and _RUNTIME_SPEC.loader is not None
 _RUNTIME_MODULE = importlib.util.module_from_spec(_RUNTIME_SPEC)
@@ -27,7 +24,7 @@ def _application(tmp_path: Path):
     registry = create_core_component_registry()
     modules = registry.require("module", ModuleComponent)
     applications = registry.require("application", ApplicationComponent)
-    for module_id in ("dix/state", "dix/cli", "dix/roba"):
+    for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
         modules.load_module(first_party_module_path(module_id), module_id=module_id)
     return applications.create_instance(
         ApplicationInstanceSpec("managed", "dix/roba/managed", {}, tmp_path),
@@ -96,10 +93,14 @@ def test_managed_failure_stops_only_the_daemon_started_by_this_call() -> None:
 
     def start(**kwargs: object) -> object:
         calls.append(("start", kwargs))
-        return type("Creation", (), {
-            "control_locator": "unix:/tmp/control.sock",
-            "control_token": "secret",
-        })()
+        return type(
+            "Creation",
+            (),
+            {
+                "control_locator": "unix:/tmp/control.sock",
+                "control_token": "secret",
+            },
+        )()
 
     def stop(**kwargs: object) -> dict[str, object]:
         calls.append(("stop", kwargs))
@@ -112,6 +113,7 @@ def test_managed_failure_stops_only_the_daemon_started_by_this_call() -> None:
     runtime = ManagedRuntime(
         context=_context(),
         config={},
+        manager=_FakeApi({}),
         daemon=_FakeApi({"start": start, "stop": stop}),
         control=_FakeApi({"bootstrap": bootstrap}),
     )
@@ -141,9 +143,65 @@ def test_managed_failure_before_start_does_not_stop_any_daemon() -> None:
     runtime = ManagedRuntime(
         context=_context(),
         config={},
+        manager=_FakeApi({}),
         daemon=_FakeApi({"start": start, "stop": stop}),
         control=_FakeApi({}),
     )
     with pytest.raises(RuntimeError, match="injected start failure"):
         runtime.start()
     assert calls == ["start"]
+
+
+@pytest.mark.parametrize(
+    "context_id,manager_id", [("data", ""), ("", "manager"), ("data", "manager")]
+)
+def test_optional_start_builds_context_and_manager(tmp_path, context_id, manager_id):
+    app = _application(tmp_path)
+    with tempfile.TemporaryDirectory(prefix="dms-") as temp:
+        config = {
+            "daemon_id": "d",
+            "runtime_root": temp + "/r",
+            "logs_root": temp + "/l",
+            "timeout": 5.0,
+        }
+        result = app.api.require("start")(context_id=context_id, manager_id=manager_id, **config)
+        try:
+            assert ("manager" in result) == bool(manager_id)
+            if manager_id and context_id:
+                assert result["assignment"]["context_id"] == context_id
+                assert result["assignment"]["access_kind"] == "owner"
+            elif context_id:
+                assert result["context"]["context_id"] == context_id
+        finally:
+            stop_daemon(
+                daemon="id:d", env={"ROBA_RUNTIME_ROOT": temp + "/r", "ROBA_LOGS_ROOT": temp + "/l"}
+            )
+
+
+def test_start_equal_ids_fails_before_any_external_work():
+    runtime = ManagedRuntime(
+        context=_context(),
+        config={},
+        daemon=_FakeApi({}),
+        control=_FakeApi({}),
+        manager=_FakeApi({}),
+    )
+    with pytest.raises(ValueError, match="must differ"):
+        runtime.start(context_id="same", manager_id="same")
+
+
+def test_manager_failure_after_start_cleans_only_owned_daemon():
+    calls = []
+    def fail(*args):
+        raise RuntimeError("manager create failed")
+    runtime = ManagedRuntime(
+        context=_context(), config={},
+        daemon=_FakeApi({"start": lambda **kw: type("Creation", (), {
+            "control_locator": "unix:/tmp/c.sock", "control_token": "test-secret"})(),
+            "stop": lambda **kw: calls.append("stop")}),
+        control=_FakeApi({"bootstrap": lambda **kw: {}}),
+        manager=_FakeApi({"set_config": lambda value: None, "create": fail}),
+    )
+    with pytest.raises(RuntimeError, match="manager create failed"):
+        runtime.start(manager_id="m")
+    assert calls == ["stop"]

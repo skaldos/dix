@@ -23,6 +23,7 @@ def _components() -> CompositionComponent:
     compositions = registry.require("composition", CompositionComponent)
     modules.load_module(first_party_module_path("dix/state"), module_id="dix/state")
     modules.load_module(first_party_module_path("dix/cli"), module_id="dix/cli")
+    modules.load_module(first_party_module_path("dix/norn"), module_id="dix/norn")
     modules.load_module(first_party_module_path("dix/roba"), module_id="dix/roba")
     return compositions
 

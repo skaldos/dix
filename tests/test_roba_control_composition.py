@@ -21,7 +21,7 @@ def _instance(tmp_path: Path):
     registry = create_core_component_registry()
     modules = registry.require("module", ModuleComponent)
     compositions = registry.require("composition", CompositionComponent)
-    for module_id in ("dix/state", "dix/cli", "dix/roba"):
+    for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
         modules.load_module(first_party_module_path(module_id), module_id=module_id)
     return compositions.create_instance(
         CompositionInstanceSpec("control", "dix/roba/control", {}, tmp_path),

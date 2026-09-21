@@ -13,5 +13,9 @@ id = "dix/cli"
 source = "../../modules/dix/cli"
 
 [[modules]]
+id = "dix/norn"
+source = "../../modules/dix/norn"
+
+[[modules]]
 id = "dix/roba"
 source = "../../modules/dix/roba"

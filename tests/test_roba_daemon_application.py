@@ -14,7 +14,7 @@ def test_application_sets_the_daemon_owned_config_per_invocation(tmp_path: Path)
     registry = create_core_component_registry()
     modules = registry.require("module", ModuleComponent)
     applications = registry.require("application", ApplicationComponent)
-    for module_id in ("dix/state", "dix/cli", "dix/roba"):
+    for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
         modules.load_module(first_party_module_path(module_id), module_id=module_id)
     instance = applications.create_instance(
         ApplicationInstanceSpec("daemon", "dix/roba/daemon", {}, tmp_path),

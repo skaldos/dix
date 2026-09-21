@@ -72,7 +72,7 @@ def main() -> int:
             registry = create_core_component_registry()
             modules = registry.require("module", ModuleComponent)
             applications = registry.require("application", ApplicationComponent)
-            for module_id in ("dix/state", "dix/cli", "dix/roba"):
+            for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
                 modules.load_module(first_party_module_path(module_id), module_id=module_id)
             with TemporaryDirectory(prefix="dix-roba-wheel-") as raw:
                 root = Path(raw)
