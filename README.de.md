@@ -282,3 +282,7 @@ Synthetische Fixtures unter `tests/fixtures/` sind Testinputs und keine ausgelie
 ## Lizenz
 
 Apache License 2.0. Siehe [`LICENSE`](LICENSE).
+
+## ROBA Context managers
+
+[Explizite Context-Zugaenge, optionale Manager und CLI-Beispiele](modules/dix/roba/README.de.md).

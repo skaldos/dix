@@ -106,3 +106,16 @@ handler = "create"
         for tag in ("one", "two"):
             r.compositions.destroy_instance("variant", tag)
         modules.unload_module("test/variant")
+
+
+def test_context_access_strand_validates_explicit_native_access(real_manager):
+    r = real_manager
+    instance = r.compositions.create_instance(CompositionInstanceSpec(
+        "strand", "dix/roba/context_access_strand", {}, r.root), owner_scope_id="test")
+    try:
+        value = {"context_locator": "unix:/tmp/example.sock", "token": "example"}
+        assert instance.api.require("execute")(value) == value
+        with pytest.raises(ValueError):
+            instance.api.require("execute")({"context_locator": "id:wrong", "token": "example"})
+    finally:
+        r.compositions.destroy_instance("test", "strand")

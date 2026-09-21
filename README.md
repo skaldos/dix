@@ -277,3 +277,7 @@ fixtures under `tests/fixtures/` are test inputs, not shipped modules.
 ## License
 
 Apache License 2.0. See [`LICENSE`](LICENSE).
+
+## ROBA Context managers
+
+[Explicit Context access, optional Managers and CLI examples](modules/dix/roba/README.md).

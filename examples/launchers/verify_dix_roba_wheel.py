@@ -98,8 +98,28 @@ def main() -> int:
                     ApplicationInstanceSpec("managed", "dix/roba/managed", {}, root),
                     owner_scope_id="wheel",
                 )
-                managed_result = managed.api.require("start")(**config)
+                managed_result = managed.api.require("start")(
+                    context_id="data", manager_id="m", **config)
                 assert managed_result["control_context"] == "dix.control"
+                manager = applications.create_instance(
+                    ApplicationInstanceSpec("manager", "dix/roba/manager", {}, root),
+                    owner_scope_id="wheel",
+                )
+                access = applications.create_instance(
+                    ApplicationInstanceSpec("access", "dix/roba/access", {}, root),
+                    owner_scope_id="wheel",
+                )
+                assignment = managed_result["assignment"]["assignment_id"]
+                record = manager.api.require("get")(assignment_id=assignment, **config)
+                assert record["context_id"] == "data" and "token" not in record
+                credentials = access.api.require("from_manager")(
+                    manager_socket=managed_result["manager"]["manager_socket"],
+                    assignment_id=assignment,
+                )
+                target = roba.RobaClient(env={}).context(
+                    locator=credentials["context_locator"], token=credentials["token"])
+                target.set("wheel-proof", True)
+                assert target.get("wheel-proof") is True
                 roba.stop_daemon(
                     daemon="id:wheel",
                     env={

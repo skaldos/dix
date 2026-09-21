@@ -1,0 +1,20 @@
+[app]
+id = "manager"
+
+[compositions.manager]
+use = "dix/roba/manager"
+
+[compositions.management]
+use = "dix/roba/management"
+
+[functions.apply]
+description = "Manager apply through explicit Control configuration."
+
+[functions.list]
+description = "Manager list through explicit Control configuration."
+
+[functions.get]
+description = "Manager get through explicit Control configuration."
+
+[functions.credentials]
+description = "Manager credentials through explicit Control configuration."

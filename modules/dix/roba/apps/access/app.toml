@@ -1,0 +1,6 @@
+[app]
+id = "access"
+[compositions.context_access]
+use = "dix/roba/context_access"
+[functions.from_manager]
+description = "Read one credential using a Manager socket; no Control access required."

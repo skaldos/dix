@@ -65,10 +65,14 @@ def test_cli_projects_named_daemon_options_and_uses_explicit_config(tmp_path: Pa
         "DIX_ROBA_LOGS_ROOT": str(environment_root / "logs"),
     }
     config = (
-        "--daemon_id", "cli-test",
-        "--runtime_root", str(root / "runtime"),
-        "--logs_root", str(root / "logs"),
-        "--timeout", "5",
+        "--daemon_id",
+        "cli-test",
+        "--runtime_root",
+        str(root / "runtime"),
+        "--logs_root",
+        str(root / "logs"),
+        "--timeout",
+        "5",
     )
     started = _run(launcher, "daemon", "start", *config, env=environment)
     assert started.returncode == 0, started.stderr
@@ -105,3 +109,54 @@ def test_cli_uses_shared_dix_roba_root_defaults_across_processes(tmp_path: Path)
         stopped = _run(launcher, "daemon", "stop", env=environment)
     assert stopped.returncode == 0, stopped.stderr
     shutil.rmtree(root, ignore_errors=True)
+
+
+def test_manager_cli_json_and_explicit_socket_access(tmp_path):
+    import ast
+    import json
+
+    launcher = build_launcher(SPEC, tmp_path / "manager-cli.py")
+    with tempfile.TemporaryDirectory(prefix="dmc-") as temp:
+        env = {"DIX_ROBA_RUNTIME_ROOT": temp + "/r", "DIX_ROBA_LOGS_ROOT": temp + "/l"}
+        result = _run(
+            launcher, "managed", "start", "--manager_id", "m", "--context_id", "data", env=env
+        )
+        assert result.returncode == 0  # Do not echo a credential-bearing startup result.
+        try:
+            start = ast.literal_eval(result.stdout)
+            assignment = start["assignment"]["assignment_id"]
+            listing = _run(launcher, "manager", "list", env=env)
+            assert listing.returncode == 0
+            assert "roba1." not in listing.stdout
+            direct = _run(
+                launcher,
+                "access",
+                "from_manager",
+                "--manager_socket",
+                start["manager"]["manager_socket"],
+                "--assignment_id",
+                assignment,
+                env={"DIX_ROBA_RUNTIME_ROOT": temp + "/nonexistent"},
+            )
+            assert direct.returncode == 0
+            access = ast.literal_eval(direct.stdout)
+            assert access["context_locator"].startswith("unix:")
+            assert access["token"].startswith("roba1.")
+            file = tmp_path / "request.json"
+            file.write_text(json.dumps({"detach": {"assignment_id": assignment}}))
+            result = _run(launcher, "manager", "apply", "--file", str(file), env=env)
+            assert result.returncode == 0
+            assert ast.literal_eval(result.stdout)["detach"]["attached"] is False
+            result = _run(launcher, "manager", "get", "--assignment_id", assignment, env=env)
+            assert result.returncode == 0
+            assert not ast.literal_eval(result.stdout)["attached"]
+            result = _run(
+                launcher, "manager", "credentials", "--assignment_id", assignment, env=env
+            )
+            assert ast.literal_eval(result.stdout) == access
+            file.write_text('{"token":"private-marker", invalid}')
+            result = _run(launcher, "manager", "apply", "--file", str(file), env=env)
+            assert result.returncode != 0
+            assert "private-marker" not in result.stdout + result.stderr
+        finally:
+            assert _run(launcher, "daemon", "stop", env=env).returncode == 0

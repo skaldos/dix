@@ -25,6 +25,9 @@ class ManagementError(RuntimeError):
     """A failed operation with secret-free diagnostics and explicit cleanup evidence."""
 
     def __init__(self, operation: str, primary: Exception, cleanup: list[str]) -> None:
+        if isinstance(primary, ManagementError):
+            cleanup = [*primary.cleanup_failures, *cleanup]
+            primary = primary.primary
         self.primary = primary
         self.cleanup_failures = tuple(cleanup)
         message = f"{operation} failed ({type(primary).__name__})"

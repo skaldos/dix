@@ -31,6 +31,13 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
         metadata = BytesParser().parsebytes(archive.read(metadata_name))
     assert {
         "dix/_modules/dix/roba/README.md",
+        "dix/_modules/dix/roba/README.de.md",
+        "dix/_modules/dix/roba/compositions/management/knot.toml",
+        "dix/_modules/dix/roba/compositions/manager_request/strand.toml",
+        "dix/_modules/dix/roba/compositions/context_access_strand/strand.toml",
+        "dix/_modules/dix/roba/compositions/manager/runtime.py",
+        "dix/_modules/dix/roba/apps/manager/app.toml",
+        "dix/_modules/dix/roba/apps/access/app.toml",
         "dix/_modules/dix/roba/compositions/config/composition.toml",
         "dix/_modules/dix/roba/compositions/daemon/composition.toml",
         "dix/_modules/dix/roba/compositions/control/composition.toml",

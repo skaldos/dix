@@ -168,3 +168,13 @@ def test_failed_old_manager_connection_is_not_treated_as_missing(fake):
     with pytest.raises(RuntimeError, match="denied"):
         fake.runtime.rebind(entry["assignment_id"], "new")
     assert fake.new.values == {}
+
+
+def test_nested_workflow_preserves_inner_cleanup_evidence():
+    original = RuntimeError("secret-marker")
+    first = mod.ManagementError("assign safe-id", original, ["token safe-id (RuntimeError)"])
+    second = mod.ManagementError("create assigned context safe-id", first, [])
+    assert second.primary is original
+    assert second.cleanup_failures == first.cleanup_failures
+    assert "token safe-id" in str(second)
+    assert "secret-marker" not in str(second)
