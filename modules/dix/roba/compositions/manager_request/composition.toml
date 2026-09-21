@@ -1,9 +1,0 @@
-[composition]
-id = "manager_request"
-
-[compositions.strand]
-use = "dix/norn/strand"
-config = { spec = "strand.toml" }
-
-[functions.execute]
-description = "Validate and normalize one explicit ROBA request."

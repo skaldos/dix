@@ -1,8 +1,0 @@
-[strand]
-id = "manager_request"
-
-[input]
-type = "object"
-
-[output]
-type = "object"
