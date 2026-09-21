@@ -77,7 +77,7 @@ class Runtime:
     def _remote_context(self):
         credentials = self._access
         if credentials is None:
-            credentials = self._access_api.require("from_control")(self._context_id)
+            credentials = self._access_api.require("from_context")(self._context_id)
         if not isinstance(credentials, Mapping):
             raise TypeError("ROBA context access must be a mapping")
         locator = _required_string(credentials.get("context_locator"), "context_locator")

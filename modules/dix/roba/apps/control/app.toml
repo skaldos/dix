@@ -7,11 +7,5 @@ use = "dix/roba/control"
 [functions.bootstrap]
 description = "Attach to a running ROBA daemon and create the DIX control registry."
 
-[functions.control_credentials]
+[functions.credentials]
 description = "Read DIX control credentials through the root socket."
-
-[functions.create_context]
-description = "Create one managed context and its scoped manager socket."
-
-[functions.context_credentials]
-description = "Read one managed context owner through its manager socket."

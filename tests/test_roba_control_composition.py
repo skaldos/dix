@@ -76,7 +76,7 @@ def test_bootstrap_attaches_to_running_daemon_and_creates_control_registry(
         assert result["root_socket_id"] == "admin"
         assert Path(str(result["root_socket"])).is_socket()
 
-        credentials = instance.api.require("control_credentials")()
+        credentials = instance.api.require("credentials")()
         assert set(credentials) == CONTROL_STATE
         assert credentials["control_locator"] == result["control_locator"]
         assert credentials["control_token"] == result["control_token"]

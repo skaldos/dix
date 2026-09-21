@@ -28,9 +28,7 @@ def test_control_application_exposes_four_functions_with_invocation_config(
     application = _application(tmp_path)
     assert {item.id for item in application.api.functions()} == {
         "bootstrap",
-        "control_credentials",
-        "create_context",
-        "context_credentials",
+        "credentials",
     }
     root = Path(tempfile.mkdtemp(prefix="dix-r-"))
     config = {
@@ -53,17 +51,8 @@ def test_control_application_exposes_four_functions_with_invocation_config(
         **config,
     )
     try:
-        credentials = application.api.require("control_credentials")(**config)
+        credentials = application.api.require("credentials")(**config)
         assert credentials["control_token"] == bootstrap["control_token"]
-        created = application.api.require("create_context")(
-            context_id="app-test01",
-            **config,
-        )
-        rebound = application.api.require("context_credentials")(
-            context_id="app-test01",
-            **config,
-        )
-        assert rebound["owner_token"] == created["owner_token"]
     finally:
         stop_daemon(
             daemon=f"id:{config['daemon_id']}",

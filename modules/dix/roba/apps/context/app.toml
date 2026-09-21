@@ -1,0 +1,14 @@
+[app]
+id = "context"
+
+[compositions.roba_context]
+use = "dix/roba/context"
+
+[functions.create]
+description = "Create one ROBA Context through the DIX control authority."
+
+[functions.list]
+description = "List live ROBA Context metadata."
+
+[functions.credentials]
+description = "Read a registered Context Owner through its credential socket."

@@ -24,10 +24,15 @@ def _instance(tmp_path: Path):
     compositions = registry.require("composition", CompositionComponent)
     for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
         modules.load_module(first_party_module_path(module_id), module_id=module_id)
-    return compositions.create_instance(
+    control = compositions.create_instance(
         CompositionInstanceSpec("control", "dix/roba/control", {}, tmp_path),
         owner_scope_id="test",
     )
+    context = compositions.create_instance(
+        CompositionInstanceSpec("context", "dix/roba/context", {}, tmp_path),
+        owner_scope_id="test",
+    )
+    return control, context
 
 
 def _config() -> dict[str, object]:
@@ -65,43 +70,47 @@ def _bootstrap(instance, config: dict[str, object]) -> dict[str, object]:
     )
 
 
-def test_managed_context_rebinds_owner_through_scoped_manager_socket(
+def test_context_owner_registry_uses_scoped_credential_socket(
     tmp_path: Path,
 ) -> None:
-    instance = _instance(tmp_path)
+    control, context = _instance(tmp_path)
     config = _config()
-    assert instance.api.require("set")(config) is True
-    bootstrap = _bootstrap(instance, config)
+    assert control.api.require("set")(config) is True
+    assert context.api.require("set_config")(config) is True
+    bootstrap = _bootstrap(control, config)
     try:
-        created = instance.api.require("create_context")("test01")
+        created = context.api.require("create")("test01")
         assert set(created) == {
             "context_id",
             "context_locator",
             "owner_token",
-            "manager_socket",
-            "manager_socket_id",
+            "credential_socket",
+            "credential_socket_id",
         }
         assert created["context_id"] == "test01"
-        assert created["manager_socket_id"] == "test01"
+        assert created["credential_socket_id"] == "test01"
         assert str(created["context_locator"]).startswith("unix:")
-        assert Path(str(created["manager_socket"])).is_socket()
+        assert Path(str(created["credential_socket"])).is_socket()
 
-        credentials = instance.api.require("context_credentials")("test01")
+        credentials = context.api.require("credentials")("test01")
         assert credentials == {
             "context_locator": created["context_locator"],
             "owner_token": created["owner_token"],
         }
+        listing = context.api.require("list")()
+        assert {record["id"] for record in listing} >= {"dix.control", "test01"}
+        assert all("owner_token" not in record for record in listing)
 
-        manager = RobaClient(timeout=5).context(
-            locator=f"unix:{created['manager_socket']}",
+        credential_socket = RobaClient(timeout=5).context(
+            locator=f"unix:{created['credential_socket']}",
             scope="id:test01",
             token=None,
         )
-        assert manager.get("context_locator") == created["context_locator"]
+        assert credential_socket.get("context_locator") == created["context_locator"]
         with pytest.raises(TransportError, match="403"):
-            manager.with_scope("id:missing").get("context_locator")
+            credential_socket.with_scope("id:missing").get("context_locator")
         with pytest.raises(TransportError, match="403"):
-            manager.with_scope(None).get("control_locator")
+            credential_socket.with_scope(None).get("control_locator")
 
         owner = RobaClient(timeout=5).context(
             locator=str(created["context_locator"]),
@@ -118,38 +127,39 @@ def test_managed_context_rebinds_owner_through_scoped_manager_socket(
             root.with_scope("id:test01").get("context_locator")
 
         with pytest.raises(Exception, match="409|already exists|conflict"):
-            instance.api.require("create_context")("test01")
+            context.api.require("create")("test01")
         assert owner.get("proof") == "rebound"
     finally:
         _stop(bootstrap, config)
 
 
 @pytest.mark.parametrize("fail_after_create", [False, True])
-def test_failed_manager_socket_creation_rolls_back_owned_objects(
+def test_failed_credential_socket_creation_rolls_back_owned_objects(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fail_after_create: bool,
 ) -> None:
-    instance = _instance(tmp_path)
+    control, context = _instance(tmp_path)
     config = _config()
-    assert instance.api.require("set")(config) is True
-    bootstrap = _bootstrap(instance, config)
+    assert control.api.require("set")(config) is True
+    assert context.api.require("set_config")(config) is True
+    bootstrap = _bootstrap(control, config)
     original_socket_create = ContextApi.socket_create
 
-    def fail_manager_socket(self: ContextApi, **kwargs: object) -> dict[str, object]:
+    def fail_credential_socket(self: ContextApi, **kwargs: object) -> dict[str, object]:
         if kwargs.get("socket_id") == "broken01" and not fail_after_create:
-            raise RuntimeError("injected manager socket failure")
+            raise RuntimeError("injected credential socket failure")
         result = original_socket_create(self, **kwargs)
         if kwargs.get("socket_id") == "broken01":
-            raise RuntimeError("injected manager socket failure")
+            raise RuntimeError("injected credential socket failure")
         return result
 
-    monkeypatch.setattr(ContextApi, "socket_create", fail_manager_socket)
+    monkeypatch.setattr(ContextApi, "socket_create", fail_credential_socket)
     try:
-        with pytest.raises(RuntimeError, match="injected manager socket failure"):
-            instance.api.require("create_context")("broken01")
+        with pytest.raises(RuntimeError, match="injected credential socket failure"):
+            context.api.require("create")("broken01")
 
-        credentials = instance.api.require("control_credentials")()
+        credentials = control.api.require("credentials")()
         environment = {
             "ROBA_RUNTIME_ROOT": str(config["runtime_root"]),
             "ROBA_LOGS_ROOT": str(config["logs_root"]),
@@ -171,12 +181,12 @@ def test_failed_manager_socket_creation_rolls_back_owned_objects(
         with pytest.raises(TransportError, match="context not found"):
             control.context_info(context_id="broken01")
 
-        manager_path = principal_socket(
+        credential_path = principal_socket(
             "registry-test",
             "dix.control",
             "broken01",
             environment,
         )
-        assert not manager_path.exists()
+        assert not credential_path.exists()
     finally:
         _stop(bootstrap, config)

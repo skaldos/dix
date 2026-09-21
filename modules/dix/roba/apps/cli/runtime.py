@@ -22,8 +22,7 @@ class Runtime:
         daemon: ApplicationApi,
         control: ApplicationApi,
         managed: ApplicationApi,
-        manager: ApplicationApi,
-        access: ApplicationApi,
+        context_app: ApplicationApi,
     ) -> None:
         self.context = context
         self.config = config
@@ -31,19 +30,17 @@ class Runtime:
         self.daemon = daemon
         self.control = control
         self.managed = managed
-        self.manager = manager
-        self.access = access
+        self.context_app = context_app
 
     def main(self, argv: Sequence[str]) -> int:
         """Run the explicit DIX ROBA daemon CLI."""
         result = self.typer.require("invoke")(
-            name="dix-roba",
+            name="dix-roba-cli",
             targets={
                 "daemon": self.daemon,
                 "control": self.control,
                 "managed": self.managed,
-                "manager": self.manager,
-                "access": self.access,
+                "context": self.context_app,
             },
             argv=argv,
         )

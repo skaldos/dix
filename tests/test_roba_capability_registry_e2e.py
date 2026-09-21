@@ -85,7 +85,7 @@ def test_cli_processes_raw_attach_rebind_capabilities_and_clear_registry(
         not_bootstrapped = _run(
             launcher,
             "control",
-            "control_credentials",
+            "credentials",
             *config,
         )
         assert not_bootstrapped.returncode != 0
@@ -109,31 +109,31 @@ def test_cli_processes_raw_attach_rebind_capabilities_and_clear_registry(
         assert _fingerprint(bootstrap["control_token"]) == _fingerprint(raw_token)
 
         # Process C: root credentials are recovered without passing a token.
-        credentials = _mapping(_run(launcher, "control", "control_credentials", *config))
+        credentials = _mapping(_run(launcher, "control", "credentials", *config))
         assert credentials["control_locator"] == bootstrap["control_locator"]
         assert credentials["control_token"] == bootstrap["control_token"]
         assert credentials["owner_token"] == bootstrap["control_owner_token"]
 
-        # Process D: target Context, Registry Instance and scoped manager socket.
+        # Process D: target Context, Registry Instance and scoped credential socket.
         created = _mapping(
             _run(
                 launcher,
-                "control",
-                "create_context",
+                "context",
+                "create",
                 "--context_id",
                 "test01",
                 *config,
             )
         )
-        assert created["manager_socket_id"] == "test01"
-        assert Path(str(created["manager_socket"])).is_socket()
+        assert created["credential_socket_id"] == "test01"
+        assert Path(str(created["credential_socket"])).is_socket()
 
-        # Process E: target credentials are recovered through the manager socket.
+        # Process E: target credentials are recovered through the credential socket.
         rebound = _mapping(
             _run(
                 launcher,
-                "control",
-                "context_credentials",
+                "context",
+                "credentials",
                 "--context_id",
                 "test01",
                 *config,
@@ -158,20 +158,20 @@ def test_cli_processes_raw_attach_rebind_capabilities_and_clear_registry(
         with pytest.raises(TransportError, match="403"):
             root_socket.with_scope("id:test01").get("context_locator")
 
-        manager_socket = RobaClient(timeout=5).context(
-            locator=f"unix:{created['manager_socket']}",
+        credential_socket = RobaClient(timeout=5).context(
+            locator=f"unix:{created['credential_socket']}",
             scope="id:test01",
             token=None,
         )
         with pytest.raises(TransportError, match="403"):
-            manager_socket.with_scope(None).get("control_locator")
+            credential_socket.with_scope(None).get("control_locator")
         with pytest.raises(TransportError, match="403"):
-            manager_socket.with_scope("id:other").get("context_locator")
+            credential_socket.with_scope("id:other").get("context_locator")
 
         duplicate = _run(
             launcher,
-            "control",
-            "create_context",
+            "context",
+            "create",
             "--context_id",
             "test01",
             *config,
@@ -208,7 +208,7 @@ def test_cli_processes_raw_attach_rebind_capabilities_and_clear_registry(
     assert bootstrap is not None
     assert created is not None
     assert not Path(str(bootstrap["root_socket"])).exists()
-    assert not Path(str(created["manager_socket"])).exists()
+    assert not Path(str(created["credential_socket"])).exists()
 
 
 def test_cli_managed_start_is_a_single_explicit_path(tmp_path: Path) -> None:

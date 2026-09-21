@@ -7,17 +7,14 @@ use = "dix/roba/config"
 [functions.bootstrap]
 description = "Attach to a running ROBA daemon and create the DIX control context."
 
-[functions.control_credentials]
+[functions.credentials]
 description = "Read DIX control credentials through the administrative root socket."
-
-[functions.create_context]
-description = "Create one managed ROBA context and its scoped manager socket."
-
-[functions.context_credentials]
-description = "Read one managed context owner through its scoped manager socket."
 
 [functions.get]
 description = "Return the daemon configuration owned by the control composition."
 
 [functions.set]
 description = "Replace the daemon configuration owned by the control composition."
+
+[functions.environment]
+description = "Build the explicit ROBA environment for this configured daemon."

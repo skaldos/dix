@@ -13,11 +13,8 @@ use = "dix/roba/control"
 [apps.managed]
 use = "dix/roba/managed"
 
-[apps.manager]
-use = "dix/roba/manager"
-
-[apps.access]
-use = "dix/roba/access"
+[apps.context_app]
+use = "dix/roba/context"
 
 [functions.main]
 description = "Run the explicit DIX ROBA daemon CLI."

@@ -1,0 +1,17 @@
+[composition]
+id = "context"
+
+[compositions.control]
+use = "dix/roba/control"
+
+[functions.set_config]
+description = "Set the explicit daemon configuration for this Context authority."
+
+[functions.create]
+description = "Create one Context and publish its Owner in the DIX control registry."
+
+[functions.list]
+description = "List live ROBA Context metadata without credentials."
+
+[functions.credentials]
+description = "Read a Context Owner from its scoped DIX credential socket."

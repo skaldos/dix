@@ -63,6 +63,10 @@ class Runtime:
             raise TypeError("ROBA daemon config set must return a boolean")
         return result
 
+    def environment(self) -> Mapping[str, str]:
+        """Return the explicit transport environment for this daemon."""
+        return self._environment()
+
     def bootstrap(
         self,
         *,
@@ -140,7 +144,7 @@ class Runtime:
             "control_token": control_token,
         }
 
-    def control_credentials(self) -> dict[str, object]:
+    def credentials(self) -> dict[str, object]:
         """Read root credentials through the tokenless administrative socket."""
         values = self._values()
         environment = self._environment()
@@ -153,110 +157,6 @@ class Runtime:
             "control_locator": _state_string(root.get("control_locator"), "control_locator"),
             "control_token": _state_string(root.get("control_token"), "control_token"),
             "owner_token": _state_string(root.get("owner_token"), "owner_token"),
-        }
-
-    def create_context(self, context_id: str, name: str = "") -> dict[str, object]:
-        """Create one managed context and its registry instance and manager socket."""
-        values = self._values()
-        environment = self._environment()
-        credentials = self.control_credentials()
-        control_locator = _state_string(credentials["control_locator"], "control_locator")
-        control_token = _state_string(credentials["control_token"], "control_token")
-        dix_owner = _state_string(credentials["owner_token"], "owner_token")
-        registry_owner = _context_owner_from_id(
-            CONTROL_CONTEXT_ID,
-            dix_owner,
-            control_locator,
-            environment,
-            self._timeout(values),
-        )
-        # Check registry collisions before creating any owned external resource.
-        for query in (
-            lambda: registry_owner.instance_snapshot(instance_id=context_id),
-            lambda: registry_owner.socket_info(socket_id=context_id),
-        ):
-            try:
-                query()
-            except ResourceNotFound:
-                continue
-            raise ValueError("context registry already exists")
-        context = create_context(
-            context_id=context_id,
-            name=name or context_id,
-            control=control_locator,
-            control_token=control_token,
-            timeout=self._timeout(values),
-            env=environment,
-        )
-        instance_attempted = False
-        socket_attempted = False
-        try:
-            instance_attempted = True
-            registry_owner.instance_create(
-                instance_id=context_id,
-                name=context_id,
-                state={
-                    "context_locator": str(context.direct_locator),
-                    "owner_token": context.owner_token,
-                },
-            )
-            socket_attempted = True
-            socket_record = registry_owner.socket_create(
-                socket_id=context_id,
-                name=context_id,
-                read=[f"instance:{context_id}"],
-            )
-        # Context creation spans several external calls and therefore owns broad rollback.
-        except Exception as error:  # noqa: BLE001
-            cleanup_errors: list[str] = []
-            if socket_attempted:
-                try:
-                    registry_owner.socket_delete(socket_id=context_id)
-                except ResourceNotFound:
-                    pass
-                except Exception as cleanup_error:  # noqa: BLE001
-                    cleanup_errors.append(f"manager socket cleanup: {type(cleanup_error).__name__}")
-            if instance_attempted:
-                try:
-                    registry_owner.instance_delete(instance_id=context_id)
-                except ResourceNotFound:
-                    pass
-                except Exception as cleanup_error:  # noqa: BLE001
-                    cleanup_errors.append(
-                        f"registry instance cleanup: {type(cleanup_error).__name__}"
-                    )
-            try:
-                _control_client(
-                    control_locator,
-                    control_token,
-                    environment,
-                    self._timeout(values),
-                ).context_delete(context_id=context_id)
-            except Exception as cleanup_error:  # noqa: BLE001
-                cleanup_errors.append(f"target context cleanup: {type(cleanup_error).__name__}")
-            _raise_with_cleanup(error, cleanup_errors)
-        assert socket_record is not None
-        return {
-            "context_id": context.context_id,
-            "context_locator": str(context.direct_locator),
-            "owner_token": context.owner_token,
-            "manager_socket": str(socket_record["socket"]),
-            "manager_socket_id": context_id,
-        }
-
-    def context_credentials(self, context_id: str) -> dict[str, object]:
-        """Read one managed context credential through its scoped manager socket."""
-        values = self._values()
-        environment = self._environment()
-        manager = _manager_socket_client(
-            self._daemon_id(values),
-            context_id,
-            environment,
-            self._timeout(values),
-        )
-        return {
-            "context_locator": _state_string(manager.get("context_locator"), "context_locator"),
-            "owner_token": _state_string(manager.get("owner_token"), "owner_token"),
         }
 
     def _values(self) -> Mapping[str, object]:
@@ -292,20 +192,6 @@ def _context_owner(socket: Path, token: str, *, timeout: float) -> ContextApi:
     )
 
 
-def _context_owner_from_id(
-    context_id: str,
-    token: str,
-    control_locator: str,
-    environment: Mapping[str, str],
-    timeout: float,
-) -> ContextApi:
-    return RobaClient(env=environment, timeout=timeout).context(
-        locator=f"id:{context_id}",
-        control=control_locator,
-        token=token,
-    )
-
-
 def _control_client(
     locator: str,
     token: str,
@@ -331,25 +217,6 @@ def _root_socket_client(
     )
     return RobaClient(env=environment, timeout=timeout).context(
         locator=f"unix:{socket}",
-        token=None,
-    )
-
-
-def _manager_socket_client(
-    daemon_id: str,
-    context_id: str,
-    environment: Mapping[str, str],
-    timeout: float,
-) -> ContextApi:
-    socket = principal_socket(
-        daemon_id,
-        CONTROL_CONTEXT_ID,
-        context_id,
-        environment,
-    )
-    return RobaClient(env=environment, timeout=timeout).context(
-        locator=f"unix:{socket}",
-        scope=f"id:{context_id}",
         token=None,
     )
 

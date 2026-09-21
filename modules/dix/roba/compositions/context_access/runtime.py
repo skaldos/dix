@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Protocol
 
-from roba import RobaClient
 from roba.identifiers import validate_identifier
 from roba.locators import parse_context_locator
 from roba.transport import validate_timeout
@@ -19,8 +18,8 @@ class Runtime:
     """Explicit access resolution; never fall back from an unprivileged access to an owner."""
 
     def __init__(self, *, context: CompositionRuntimeContext,
-                 config: Mapping[str, object], control: Api) -> None:
-        self.control = control
+                 config: Mapping[str, object], roba_context: Api) -> None:
+        self.roba_context = roba_context
         self.timeout = validate_timeout(config.get("timeout", 5.0))
 
     def resolve(self, value: object) -> dict[str, str]:
@@ -33,20 +32,13 @@ class Runtime:
             raise ValueError("access token must be a non-empty string")
         return {"context_locator": locator, "token": token}
 
-    def from_control(self, context_id: str) -> dict[str, str]:
+    def from_context(self, context_id: str) -> dict[str, str | None]:
         validate_identifier(context_id, label="context id")
-        value = self.control.require("context_credentials")(context_id)
+        value = self.roba_context.require("credentials")(context_id)
         if not isinstance(value, Mapping):
-            raise TypeError("Control credentials must be a mapping")
+            raise TypeError("Context credentials must be a mapping")
         return self.resolve({"context_locator": value.get("context_locator"),
                              "token": value.get("owner_token")})
-
-    def from_manager(self, manager_socket: str, assignment_id: str) -> dict[str, str]:
-        """The socket is a credential capability, not the target data endpoint."""
-        locator = _locator(manager_socket)
-        validate_identifier(assignment_id, label="assignment id")
-        remote = RobaClient(env={}, timeout=self.timeout).context(locator=locator, token=None)
-        return self.resolve(remote.get(assignment_id))
 
 
 def _locator(value: object) -> str:

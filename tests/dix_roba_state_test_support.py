@@ -54,7 +54,7 @@ class FakeAccess:
     def require(self, function_id: str) -> Callable[..., object]:
         if function_id == "resolve":
             return lambda value: dict(value)
-        assert function_id == "from_control"
+        assert function_id == "from_context"
 
         def credentials(context_id: str) -> dict[str, str]:
             assert context_id == "shared"

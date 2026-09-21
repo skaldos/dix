@@ -113,7 +113,6 @@ def test_managed_failure_stops_only_the_daemon_started_by_this_call() -> None:
     runtime = ManagedRuntime(
         context=_context(),
         config={},
-        manager=_FakeApi({}),
         daemon=_FakeApi({"start": start, "stop": stop}),
         control=_FakeApi({"bootstrap": bootstrap}),
     )
@@ -143,7 +142,6 @@ def test_managed_failure_before_start_does_not_stop_any_daemon() -> None:
     runtime = ManagedRuntime(
         context=_context(),
         config={},
-        manager=_FakeApi({}),
         daemon=_FakeApi({"start": start, "stop": stop}),
         control=_FakeApi({}),
     )
@@ -152,56 +150,10 @@ def test_managed_failure_before_start_does_not_stop_any_daemon() -> None:
     assert calls == ["start"]
 
 
-@pytest.mark.parametrize(
-    "context_id,manager_id", [("data", ""), ("", "manager"), ("data", "manager")]
-)
-def test_optional_start_builds_context_and_manager(tmp_path, context_id, manager_id):
-    app = _application(tmp_path)
-    with tempfile.TemporaryDirectory(prefix="dms-") as temp:
-        config = {
-            "daemon_id": "d",
-            "runtime_root": temp + "/r",
-            "logs_root": temp + "/l",
-            "timeout": 5.0,
-        }
-        result = app.api.require("start")(context_id=context_id, manager_id=manager_id, **config)
-        try:
-            assert ("manager" in result) == bool(manager_id)
-            if manager_id and context_id:
-                assert result["assignment"]["context_id"] == context_id
-                assert result["assignment"]["access_kind"] == "owner"
-            elif context_id:
-                assert result["context"]["context_id"] == context_id
-        finally:
-            stop_daemon(
-                daemon="id:d", env={"ROBA_RUNTIME_ROOT": temp + "/r", "ROBA_LOGS_ROOT": temp + "/l"}
-            )
-
-
-def test_start_equal_ids_fails_before_any_external_work():
+@pytest.mark.parametrize("obsolete", [{"context_id": "data"}, {"manager_id": "manager"}])
+def test_obsolete_managed_options_fail_before_external_work(obsolete):
     runtime = ManagedRuntime(
-        context=_context(),
-        config={},
-        daemon=_FakeApi({}),
-        control=_FakeApi({}),
-        manager=_FakeApi({}),
+        context=_context(), config={}, daemon=_FakeApi({}), control=_FakeApi({}),
     )
-    with pytest.raises(ValueError, match="must differ"):
-        runtime.start(context_id="same", manager_id="same")
-
-
-def test_manager_failure_after_start_cleans_only_owned_daemon():
-    calls = []
-    def fail(*args):
-        raise RuntimeError("manager create failed")
-    runtime = ManagedRuntime(
-        context=_context(), config={},
-        daemon=_FakeApi({"start": lambda **kw: type("Creation", (), {
-            "control_locator": "unix:/tmp/c.sock", "control_token": "test-secret"})(),
-            "stop": lambda **kw: calls.append("stop")}),
-        control=_FakeApi({"bootstrap": lambda **kw: {}}),
-        manager=_FakeApi({"set_config": lambda value: None, "create": fail}),
-    )
-    with pytest.raises(RuntimeError, match="manager create failed"):
-        runtime.start(manager_id="m")
-    assert calls == ["stop"]
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        runtime.start(**obsolete)

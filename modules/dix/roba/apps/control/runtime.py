@@ -45,7 +45,7 @@ class Runtime:
             control_token=control_token,
         )
 
-    def control_credentials(
+    def credentials(
         self,
         *,
         daemon_id: str = "default",
@@ -55,42 +55,9 @@ class Runtime:
     ) -> dict[str, object]:
         """Read DIX control credentials through the root socket."""
         self._set_config(daemon_id, runtime_root, logs_root, timeout)
-        value = self.control.require("control_credentials")()
+        value = self.control.require("credentials")()
         if not isinstance(value, dict):
             raise TypeError("control credentials must return a dictionary")
-        return value
-
-    def create_context(
-        self,
-        *,
-        context_id: str,
-        name: str = "",
-        daemon_id: str = "default",
-        runtime_root: str = _DEFAULT_RUNTIME_ROOT,
-        logs_root: str = _DEFAULT_LOGS_ROOT,
-        timeout: float = 5.0,
-    ) -> dict[str, object]:
-        """Create one managed context and its scoped manager socket."""
-        self._set_config(daemon_id, runtime_root, logs_root, timeout)
-        value = self.control.require("create_context")(context_id, name)
-        if not isinstance(value, dict):
-            raise TypeError("created context must return a dictionary")
-        return value
-
-    def context_credentials(
-        self,
-        *,
-        context_id: str,
-        daemon_id: str = "default",
-        runtime_root: str = _DEFAULT_RUNTIME_ROOT,
-        logs_root: str = _DEFAULT_LOGS_ROOT,
-        timeout: float = 5.0,
-    ) -> dict[str, object]:
-        """Read one managed context owner through its manager socket."""
-        self._set_config(daemon_id, runtime_root, logs_root, timeout)
-        value = self.control.require("context_credentials")(context_id)
-        if not isinstance(value, dict):
-            raise TypeError("context credentials must return a dictionary")
         return value
 
     def _set_config(
