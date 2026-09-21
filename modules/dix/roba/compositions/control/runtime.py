@@ -149,6 +149,23 @@ class Runtime:
         control_locator = _state_string(credentials["control_locator"], "control_locator")
         control_token = _state_string(credentials["control_token"], "control_token")
         dix_owner = _state_string(credentials["owner_token"], "owner_token")
+        registry_owner = _context_owner_from_id(
+            CONTROL_CONTEXT_ID,
+            dix_owner,
+            control_locator,
+            environment,
+            self._timeout(values),
+        )
+        # Check registry collisions before creating any owned external resource.
+        for query in (
+            lambda: registry_owner.instance_snapshot(instance_id=context_id),
+            lambda: registry_owner.socket_info(socket_id=context_id),
+        ):
+            try:
+                query()
+            except ResourceNotFound:
+                continue
+            raise ValueError("context registry already exists")
         context = create_context(
             context_id=context_id,
             name=name or context_id,
@@ -157,16 +174,10 @@ class Runtime:
             timeout=self._timeout(values),
             env=environment,
         )
-        registry_owner = _context_owner_from_id(
-            CONTROL_CONTEXT_ID,
-            dix_owner,
-            control_locator,
-            environment,
-            self._timeout(values),
-        )
-        instance_created = False
+        instance_attempted = False
         socket_attempted = False
         try:
+            instance_attempted = True
             registry_owner.instance_create(
                 instance_id=context_id,
                 name=context_id,
@@ -175,7 +186,6 @@ class Runtime:
                     "owner_token": context.owner_token,
                 },
             )
-            instance_created = True
             socket_attempted = True
             socket_record = registry_owner.socket_create(
                 socket_id=context_id,
@@ -192,9 +202,11 @@ class Runtime:
                     pass
                 except Exception as cleanup_error:  # noqa: BLE001
                     cleanup_errors.append(f"manager socket cleanup: {cleanup_error}")
-            if instance_created:
+            if instance_attempted:
                 try:
                     registry_owner.instance_delete(instance_id=context_id)
+                except ResourceNotFound:
+                    pass
                 except Exception as cleanup_error:  # noqa: BLE001
                     cleanup_errors.append(f"registry instance cleanup: {cleanup_error}")
             try:
