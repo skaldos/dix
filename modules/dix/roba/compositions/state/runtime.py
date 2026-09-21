@@ -81,7 +81,9 @@ class Runtime:
         if not isinstance(credentials, Mapping):
             raise TypeError("ROBA context access must be a mapping")
         locator = _required_string(credentials.get("context_locator"), "context_locator")
-        token = _required_string(credentials.get("token"), "token")
+        token = credentials.get("token")
+        if token is not None and (not isinstance(token, str) or not token.strip()):
+            raise ValueError("ROBA access token must be a non-empty string or null")
         return RobaClient(env={}, timeout=self._timeout).context(locator=locator, token=token)
 
 

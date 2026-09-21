@@ -1,0 +1,20 @@
+[composition]
+id = "socket"
+
+[compositions.context_access]
+use = "dix/roba/context_access"
+
+[functions.create]
+description = "Create one native ROBA socket with explicit capabilities."
+
+[functions.list]
+description = "List public socket metadata without secrets."
+
+[functions.info]
+description = "Read one public socket record without secrets."
+
+[functions.access]
+description = "Replace the complete native socket ACL."
+
+[functions.delete]
+description = "Delete one native socket."

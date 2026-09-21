@@ -22,14 +22,14 @@ class Runtime:
         self.roba_context = roba_context
         self.timeout = validate_timeout(config.get("timeout", 5.0))
 
-    def resolve(self, value: object) -> dict[str, str]:
+    def resolve(self, value: object) -> dict[str, str | None]:
         """Validate a detached direct access without consulting any environment or registry."""
         if not isinstance(value, Mapping) or set(value) != {"context_locator", "token"}:
             raise ValueError("access requires exactly context_locator and token")
         locator = _locator(value["context_locator"])
         token = value["token"]
-        if not isinstance(token, str) or not token.strip():
-            raise ValueError("access token must be a non-empty string")
+        if token is not None and (not isinstance(token, str) or not token.strip()):
+            raise ValueError("access token must be a non-empty string or null")
         return {"context_locator": locator, "token": token}
 
     def from_context(self, context_id: str) -> dict[str, str | None]:

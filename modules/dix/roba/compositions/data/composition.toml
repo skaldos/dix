@@ -1,0 +1,14 @@
+[composition]
+id = "data"
+
+[compositions.context_access]
+use = "dix/roba/context_access"
+
+[functions.get]
+description = "Read exactly one Context or Instance key with explicit access."
+
+[functions.set]
+description = "Write exactly one key without a preceding read."
+
+[functions.delete]
+description = "Delete exactly one key without a preceding read."

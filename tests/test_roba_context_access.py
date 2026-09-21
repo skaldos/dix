@@ -29,6 +29,12 @@ def test_resolve_and_control_detach():
     assert runtime().from_context("c") == value
 
 
+def test_tokenless_capability_socket_is_explicit_and_detached():
+    access = {"context_locator": "unix:/tmp/capability.sock", "token": None}
+    assert runtime().resolve(access) == access
+    assert runtime().resolve(access) is not access
+
+
 @pytest.mark.parametrize("value", [None, {}, {"context_locator": "id:c", "token": "secret"},
     {"context_locator": "unix:relative", "token": "secret"},
     {"context_locator": "secret", "token": "secret"},

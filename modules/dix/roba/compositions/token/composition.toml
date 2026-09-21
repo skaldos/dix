@@ -1,0 +1,20 @@
+[composition]
+id = "token"
+
+[compositions.context_access]
+use = "dix/roba/context_access"
+
+[functions.create]
+description = "Create one native ROBA token with explicit capabilities."
+
+[functions.list]
+description = "List public token metadata without secrets."
+
+[functions.info]
+description = "Read one public token record without secrets."
+
+[functions.access]
+description = "Replace the complete native token ACL."
+
+[functions.delete]
+description = "Delete one native token."
