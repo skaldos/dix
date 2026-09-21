@@ -18,7 +18,10 @@ def _apis(root: Path):
     for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
         modules.load_module(first_party_module_path(module_id), module_id=module_id)
     result = {}
-    for kind in ("data", "token", "socket", "data_operations"):
+    for kind in (
+        "data", "token", "socket", "data_operations", "token_operations",
+        "socket_operations", "context_operations",
+    ):
         result[kind] = compositions.create_instance(
             CompositionInstanceSpec(kind, f"dix/roba/{kind}", {}, root),
             owner_scope_id="test",
@@ -43,6 +46,19 @@ def _modeled_state_api(root: Path, access: dict[str, object]):
         ),
         owner_scope_id="test",
     ).api
+
+
+def test_direct_norn_handlers_validate_before_any_remote_operation(tmp_path: Path) -> None:
+    apis = _apis(tmp_path)
+    for kind, actions in (
+        ("data", ("get", "set", "delete")),
+        ("token", ("create", "list", "info", "access", "delete")),
+        ("socket", ("create", "list", "info", "access", "delete")),
+        ("context", ("create", "list", "credentials")),
+    ):
+        for action in actions:
+            with pytest.raises(Exception, match="strand input value is incompatible"):
+                apis[f"{kind}_operations"].require(f"handle_{action}")({"timeout": 5.0})
 
 
 def test_direct_data_and_principals_keep_read_write_independent(

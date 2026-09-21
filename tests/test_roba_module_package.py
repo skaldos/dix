@@ -32,12 +32,21 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
     assert {
         "dix/_modules/dix/roba/README.md",
         "dix/_modules/dix/roba/README.de.md",
-        "dix/_modules/dix/roba/compositions/management/knot.toml",
-        "dix/_modules/dix/roba/compositions/manager_request/strand.toml",
+        "dix/_modules/dix/roba/compositions/data_operations/knot.toml",
+        "dix/_modules/dix/roba/compositions/token_operations/knot.toml",
+        "dix/_modules/dix/roba/compositions/socket_operations/knot.toml",
+        "dix/_modules/dix/roba/compositions/context_operations/knot.toml",
+        "dix/_modules/dix/roba/compositions/data_set_request/strand.toml",
+        "dix/_modules/dix/roba/compositions/token_create_request/model.toml",
         "dix/_modules/dix/roba/compositions/context_access_strand/strand.toml",
-        "dix/_modules/dix/roba/compositions/manager/runtime.py",
-        "dix/_modules/dix/roba/apps/manager/app.toml",
-        "dix/_modules/dix/roba/apps/access/app.toml",
+        "dix/_modules/dix/roba/compositions/data/runtime.py",
+        "dix/_modules/dix/roba/compositions/token/runtime.py",
+        "dix/_modules/dix/roba/compositions/socket/runtime.py",
+        "dix/_modules/dix/roba/compositions/context/runtime.py",
+        "dix/_modules/dix/roba/apps/data/app.toml",
+        "dix/_modules/dix/roba/apps/token/app.toml",
+        "dix/_modules/dix/roba/apps/socket/app.toml",
+        "dix/_modules/dix/roba/apps/context/app.toml",
         "dix/_modules/dix/roba/compositions/config/composition.toml",
         "dix/_modules/dix/roba/compositions/daemon/composition.toml",
         "dix/_modules/dix/roba/compositions/control/composition.toml",
@@ -46,6 +55,7 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
         "dix/_modules/dix/roba/apps/managed/app.toml",
         "dix/_modules/dix/roba/apps/cli/app.toml",
     } <= names
+    assert not any("/manager/" in name or "/management/" in name for name in names)
     assert "roba" in metadata.get_all("Provides-Extra", [])
     requirements = metadata.get_all("Requires-Dist", [])
     for name in ("roba", "pydantic", "typer", "click"):

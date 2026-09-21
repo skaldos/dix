@@ -6,7 +6,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-EXPECTED_ROBA_COMMIT = "afde02db17e5a85cb4e8bfebf31ecc6bac61c2a2"
+EXPECTED_ROBA_COMMIT = "4c0b6b970338dc24a142579c9377f0a20dfe604a"
 REPOSITORY = Path(__file__).resolve().parents[2]
 ROBA_REPOSITORY = Path(os.environ.get("DIX_ROBA_SOURCE", REPOSITORY.parent / "roba")).resolve()
 
@@ -61,6 +61,7 @@ def main() -> int:
     script.write_text(
         textwrap.dedent(
             '''\
+            import json
             from pathlib import Path
             from tempfile import TemporaryDirectory
 
@@ -98,28 +99,53 @@ def main() -> int:
                     ApplicationInstanceSpec("managed", "dix/roba/managed", {}, root),
                     owner_scope_id="wheel",
                 )
-                managed_result = managed.api.require("start")(
-                    context_id="data", manager_id="m", **config)
+                managed_result = managed.api.require("start")(**config)
                 assert managed_result["control_context"] == "dix.control"
-                manager = applications.create_instance(
-                    ApplicationInstanceSpec("manager", "dix/roba/manager", {}, root),
+                context_app = applications.create_instance(
+                    ApplicationInstanceSpec("context", "dix/roba/context", {}, root),
                     owner_scope_id="wheel",
                 )
-                access = applications.create_instance(
-                    ApplicationInstanceSpec("access", "dix/roba/access", {}, root),
+                created = context_app.api.require("create")(
+                    context_id="data", **config,
+                )
+                assert any(item["id"] == "data" for item in context_app.api.require("list")(**config))
+                owner = context_app.api.require("credentials")(
+                    context_id="data", **config,
+                )["owner_token"]
+                locator = str(created["context_locator"])
+                token_app = applications.create_instance(
+                    ApplicationInstanceSpec("token", "dix/roba/token", {}, root),
                     owner_scope_id="wheel",
                 )
-                assignment = managed_result["assignment"]["assignment_id"]
-                record = manager.api.require("get")(assignment_id=assignment, **config)
-                assert record["context_id"] == "data" and "token" not in record
-                credentials = access.api.require("from_manager")(
-                    manager_socket=managed_result["manager"]["manager_socket"],
-                    assignment_id=assignment,
+                writer = token_app.api.require("create")(
+                    locator=locator, token=owner, token_id="writer", write=["context"],
                 )
-                target = roba.RobaClient(env={}).context(
-                    locator=credentials["context_locator"], token=credentials["token"])
-                target.set("wheel-proof", True)
-                assert target.get("wheel-proof") is True
+                assert writer["access"] == {"context": ["write"]}
+                data_app = applications.create_instance(
+                    ApplicationInstanceSpec("data", "dix/roba/data", {}, root),
+                    owner_scope_id="wheel",
+                )
+                data_app.api.require("set")(
+                    locator=locator, token=writer["token"], key="wheel-proof",
+                    value_json="true",
+                )
+                assert json.loads(data_app.api.require("get")(
+                    locator=locator, token=owner, key="wheel-proof",
+                )) is True
+                socket_app = applications.create_instance(
+                    ApplicationInstanceSpec("socket", "dix/roba/socket", {}, root),
+                    owner_scope_id="wheel",
+                )
+                socket = socket_app.api.require("create")(
+                    locator=locator, token=owner, socket_id="inbox", write=["context"],
+                )
+                data_app.api.require("set")(
+                    locator=f"unix:{socket['socket']}", key="socket-proof",
+                    value_json='"ok"',
+                )
+                assert json.loads(data_app.api.require("get")(
+                    locator=locator, token=owner, key="socket-proof",
+                )) == "ok"
                 roba.stop_daemon(
                     daemon="id:wheel",
                     env={

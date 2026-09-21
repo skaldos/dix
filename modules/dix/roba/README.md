@@ -1,142 +1,119 @@
 # dix/roba
 
-Optional DIX adapter for the independent ROBA package. Load modules explicitly, in order:
-`dix/state`, `dix/cli`, `dix/norn`, `dix/roba`. No autoloading, no ROBA/DIX-Core changes.
+Optional DIX adapter for the independent ROBA package. Load `dix/state`, `dix/cli`,
+`dix/norn`, then `dix/roba` explicitly. The DIX Core, Norn Core, State Core and ROBA
+itself are not modified by this adapter.
 
 [Deutsch](README.de.md)
 
-## Start and use a workspace's access
+## Run an isolated daemon
 
-Run from a DIX checkout with the neighboring ROBA checkout (see the repository README):
+From a DIX checkout with the pinned ROBA checkout beside it:
 
 ```sh
-uv sync --extra roba --extra dev
-uv run --extra roba python -m dix.bootstrap build examples/launchers/dix_roba.toml \
-  --output /tmp/dix-roba.py --replace
+uv sync --frozen --extra roba --extra dev
+uv run --frozen --extra roba python -m dix.bootstrap build \
+  examples/launchers/dix_roba.toml --output /tmp/dix-roba-cli.py --replace
 export DIX_ROBA_RUNTIME_ROOT="${XDG_RUNTIME_DIR:?}/dix-roba"
 export DIX_ROBA_LOGS_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/dix-roba/logs"
-uv run --extra roba python /tmp/dix-roba.py managed start \
-  --daemon_id work --manager_id sway-mgm --context_id sway
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py managed start --daemon_id work
 ```
 
-The result contains `manager.manager_socket` (a `unix:` locator) and
-`assignment.assignment_id`. Use those exact returned values, not a guessed default path:
+`managed start` creates **only** a daemon and `dix.control`; it does not create a data
+Context. A raw `daemon start` can instead be attached explicitly with `control bootstrap
+--control_locator id:work --control_token CONTROL_TOKEN`. `control credentials` reads the
+bootstrap credentials through the root administrative capability socket. Neither path
+silently adopts an existing daemon. `daemon status` and `daemon stop` remain separate.
 
 ```sh
-uv run --extra roba python /tmp/dix-roba.py manager list --daemon_id work
-uv run --extra roba python /tmp/dix-roba.py manager get --daemon_id work --assignment_id ASSIGNMENT_ID
-uv run --extra roba python /tmp/dix-roba.py access from_manager \
-  --manager_socket 'unix:/the/returned/credentials.sock' --assignment_id ASSIGNMENT_ID
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py context create \
+  --daemon_id work --context_id sample
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py context list --daemon_id work
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py context credentials \
+  --daemon_id work --context_id sample
 ```
 
-The last command **intentionally returns a secret**. The Manager socket is a credential-reading
-capability, not an ordinary data reader. Its callers receive the target rights of the stored
-credentials. Keep it and command output away from unintended users and logs. `manager list/get`
-return metadata only; `manager credentials --assignment_id ID --daemon_id work` is another
-explicit privileged credential retrieval.
+`context create` returns `context_locator`, the one-time `owner_token`, and the scoped
+`credential_socket`. DIX stores that generated Owner in a registry Instance inside
+`dix.control`; the scoped socket can read only its matching Instance. `context list`
+returns public ROBA metadata, never Owner secrets. `context credentials` requires a
+previously registered Context; it cannot recover a foreign Owner.
 
-Without `manager_id`, `managed start --context_id NAME` creates a registered data Context only.
-Without either optional ID it retains daemon + DIX-Control startup. `manager_id` alone creates
-only the Manager. Existing daemons are not silently adopted by start. Use the standalone Manager
-operations below after explicitly bootstrapping Control on an existing daemon.
+## Direct data and native principals
 
-## Explicit management requests
-
-Save a JSON file, for example `manager-request.json`, then call:
+Supply a concrete absolute `unix:` Context locator and a nonempty token, **or** a
+concrete capability-socket locator with no `--token`. No ambient ROBA token, instance
+scope or Control credential is used as fallback. These examples use placeholders;
+do not paste real secrets into documentation or shared command logs.
 
 ```sh
-uv run --extra roba python /tmp/dix-roba.py manager apply --daemon_id work --file manager-request.json
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py token create \
+  --locator unix:/absolute/context/ctx.sock --token OWNER \
+  --token_id writer --write context
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py socket create \
+  --locator unix:/absolute/context/ctx.sock --token OWNER \
+  --socket_id inbox --write context
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py data set \
+  --locator unix:/absolute/context/sockets/inbox.sock \
+  --key example --value_json '"hello"'
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py data get \
+  --locator unix:/absolute/context/ctx.sock --token OWNER --key example
 ```
 
-```json
-{
-  "create": {"manager_id": "reader-mgm"},
-  "assign": {
-    "manager_id": "reader-mgm",
-    "context_id": "sway",
-    "access_kind": "token",
-    "capabilities": ["read"]
-  }
-}
-```
+`data get` prints one JSON value, including JSON `null` and quoted strings. `data set`
+parses exactly one JSON value before writing; strings, numbers, booleans, lists, objects
+and null are accepted. Direct `data set/delete` issue **one native key operation with no
+pre-read**. Add `--instance_id EXISTING_ID` to address one existing Instance's state.
+There is no Instance creation, partial-model update or patch semantics in this API.
 
-Knot order is `create`, `create_context`, `assign`, `rebind`, `detach`. Missing known fields and
-unknown root fields are ignored; each present known request is validated. Failure in a later field
-does not undo earlier fields. Results do not feed subsequent fields automatically.
+`token` and `socket` each expose `create`, `list`, `info`, `access`, `delete`.
+`--read`, `--write`, `--manage` and `--grant` are repeatable options accepting native
+`context` or `instance:ID` resources. `access` **replaces** the whole ACL; omitted
+capabilities are removed. Write does not imply read. Native ROBA Owner/grant checks
+apply. `token create` returns its secret once; `list/info` cannot reconstruct it.
+`socket create` returns the socket path. DIX keeps no second credential store.
 
-- `create`: `manager_id`, optional `name`.
-- `create_context`: `manager_id`, `context_id`, optional `name`, `access_kind`, `capabilities`.
-- `assign`: same without `name`, for an already centrally registered Context.
-- `rebind`: `assignment_id`, `manager_id`; reuse the existing token and target with a new Manager.
-- `detach`: `assignment_id`; remove projection, retain the central record and valid token.
+A token passed to a capability socket is rejected by ROBA. A write-only token or socket
+can set/delete but cannot read. A read-only principal cannot write. Unlike the direct
+one-key API, `dix/roba/state` validates a complete model and reads its current state
+before writing changed fields; it requires Read **and** Write and is not atomic.
 
-Owner access is the default and uses the original owner token, with no capabilities list.
-For a restricted access select `token` and a nonempty list of `read`, `write`, `manage`, `grant`.
-These are rights on **context**, not automatically all its Instances. Write implies read;
-manage permits lifecycle operations, grant permits delegating resource access. Owner is not an
-assignable ACL flag. A second active Manager/Context pair fails; no silent replacement.
+## Composition interfaces and Norn
 
-```json
-{"rebind": {"assignment_id": "RETURNED_ID", "manager_id": "new-manager"}}
-```
+- `dix/roba/control`: `bootstrap`, `credentials`; Control is the only Context-creation
+  authority. `dix/roba/context`: `create`, `list`, `credentials` plus technical config.
+- `dix/roba/context_access`: `resolve({context_locator, token})` and
+  `from_context(context_id)`. Token may be `null` for a capability socket. The direct
+  resolver does not consult Control. `dix/roba/context_access_strand` exposes the same
+  explicit boundary through Norn.
+- `dix/roba/data`: native `get/set/delete` for one key. `dix/roba/token` and
+  `dix/roba/socket`: native principal operations. These compositions can be consumed
+  directly with an explicit access value, independent of the CLI.
+- `dix/roba/{context,data,token,socket}_operations`: owner-local Knots with known
+  request Strands and exposed `handle_*` functions. They validate direct handler calls
+  too. `execute` processes supplied known fields in spec order; unknown root fields
+  are ignored. Earlier effects are not rolled back if a later field fails.
+- Apps `daemon`, `managed`, `control`, `context`, `data`, `token`, `socket` are composed
+  by `dix/roba/cli`. The CLI is argument-based; no generic JSON request file is
+  required. `--value_json` is only the encoding of **one** data value.
 
-Create `new-manager` explicitly first. A deleted old Manager does not prevent rebind, but other
-connection/permission failures do. Rebind neither creates a data Context/token nor revokes access
-already handed to consumers. No automatic reconstruction or cascaded deletion is implemented.
+The modeled State composition still accepts exactly one of `context_id` (Owner from the
+DIX registry) or explicit `access`, plus a relative owner-local model path. Direct
+State access also accepts tokenless sockets, but its full-model `set` needs Read.
 
-## Composition interfaces
+## Boundaries
 
-- `dix/roba/context_access`: `resolve({context_locator, token})`, `from_control(context_id)`,
-  `from_manager(manager_socket, assignment_id)`. Direct absolute Unix locators only in this ROBA
-  version. Direct consumers ignore ambient ROBA token/scope variables and never fall back to owner.
-- `dix/roba/context_access_strand`: `execute(value)`, the same access through Norn boundaries.
-- `dix/roba/manager`: above direct functions plus `list`, `get`, `credentials`, `get_config`,
-  `set_config`. Configure daemon/runtime/log/timeout using `set_config` for this instance.
-- `dix/roba/management`: `execute(value)` and individually callable validated request handlers;
-  `set_config` binds this graph's Manager. Its Knot uses immediate-owner aliases only.
-- `dix/roba/manager_request`: a local `operation` config chooses one known request shape, not
-  request-selected code. Reuse it under different local aliases.
-- `dix/roba/state`: config chooses exactly one of `context_id` or
-  `access = { context_locator = "unix:/absolute/context.sock", token = "..." }`, plus the existing
-  owner-local model path. Optional positive `timeout` defaults to 5. Full-model get/set is unchanged;
-  changed model fields are written sequentially, not atomically.
+The administrative root socket is a capability to read Control credentials. Protect
+its filesystem access. Generated Owner/token secrets and explicit `--token` arguments
+are visible in terminal output, shell history and potentially process lists; do not
+expose them to untrusted users or run logs. No token persistence, automatic
+reconstruction, role assignment, proxy, migration of running Alpha daemons or UI is
+provided here. A freshly created daemon is the supported transition boundary.
 
-Configuration defaults: `daemon_id=default`, `runtime_root=~/.roba/runtime`,
-`logs_root=~/.roba/logs`, `timeout=5`. `DIX_ROBA_RUNTIME_ROOT` / `DIX_ROBA_LOGS_ROOT` supply explicit
-shared defaults; named application arguments override them. `roba.toml` and arbitrary inherited
-`ROBA_*` variables do not configure the DIX administration workflow.
-
-## Ownership, storage and limitations
-
-Control retains Context owner credentials in its existing registry Instances. Technical Manager
-metadata and assignment records use separate prefixed **Context state keys**, avoiding collisions
-with any legal Context ID in the Instance namespace. Each assignment has a UUID-based ID and its
-own record. Manager state projects accesses under the assignment ID; its socket reads this state.
-Nothing here persists across daemon termination.
-
-Restricted assignments normally create separate tokens for separate Managers. Central records
-keep assigned rights, **not a live rights authority** if another caller later changes the token.
-Detach keeps central credentials intentionally. Permanent forgetting and revocation are separate
-future operations. Losing a Manager does not invalidate direct consumer tokens while the data
-ROBA survives. Manager and data placement is not inherently parent/child; cross-daemon
-administration is not covered by this slice, direct locator consumption is independent.
-
-Operations validate before writes, then compensate their own attempted writes on ordinary
-exceptions. Cleanup failures identify steps without printing secrets. This is **not** a transaction,
-crash recovery, distributed synchronization or concurrent-writer guarantee. Do not concurrently
-mutate Manager administration in this version. A failed call can leave partial state; inspect
-its reported steps. Existing/reused tokens and foreign Contexts are never compensation targets.
-
-
-If initial Context allocation fails before its ownership response reaches DIX, its outcome may
-be unknown. DIX does not delete a Context merely because that ID now exists: it could be foreign.
-Inspect it explicitly through Control. Later registration failures after a received creation
-response do compensate the known newly owned Context.
-
-Stop only your owned daemon:
+Context registration spans ROBA calls. DIX compensates only resources it knows it
+created; a creation failure before the ownership response can have an unknown outcome.
+No distributed transaction, crash recovery or concurrent-writer guarantee is claimed.
 
 ```sh
-uv run --extra roba python /tmp/dix-roba.py daemon stop --daemon_id work
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py daemon stop --daemon_id work
 ```
-
-VisiData, tmux, execution runtimes and public Instance management are later independent slices.

@@ -83,12 +83,13 @@ def test_typed_cli_uses_norn_and_native_token_socket_capabilities(tmp_path: Path
                 )
                 assert value.returncode == 0
                 assert json.loads(value.stdout.strip()) == expected
-            bad = _run(
-                launcher, environment, "data", "set", "--locator", locator,
-                "--token", writer_access, "--key", "value", "--value_json", "{bad",
-            )
-            assert bad.returncode != 0
-            assert "value_json must be valid JSON" in bad.stderr
+            for malformed in ("{bad", "NaN"):
+                bad = _run(
+                    launcher, environment, "data", "set", "--locator", locator,
+                    "--token", writer_access, "--key", "value", "--value_json", malformed,
+                )
+                assert bad.returncode != 0
+                assert "value_json must be valid JSON" in bad.stderr
             value = _run(
                 launcher, environment, "data", "get", "--locator", locator,
                 "--token", owner, "--key", "value",
@@ -98,6 +99,15 @@ def test_typed_cli_uses_norn_and_native_token_socket_capabilities(tmp_path: Path
             assert _run(
                 launcher, environment, "data", "get", "--locator", locator,
                 "--token", writer_access, "--key", "value",
+            ).returncode != 0
+            ambient = {
+                **environment,
+                "ROBA_CTX_TOKEN": owner,
+                "ROBA_SCOPE": "id:some-other-instance",
+            }
+            assert _run(
+                launcher, ambient, "data", "get", "--locator", locator,
+                "--key", "value",
             ).returncode != 0
             _success(_run(
                 launcher, environment, "data", "set", "--locator", locator,
