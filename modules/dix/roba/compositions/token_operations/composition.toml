@@ -1,0 +1,42 @@
+[composition]
+id = "token_operations"
+
+[compositions.create_request]
+use = "dix/roba/token_create_request"
+
+[compositions.list_request]
+use = "dix/roba/token_list_request"
+
+[compositions.info_request]
+use = "dix/roba/token_info_request"
+
+[compositions.access_request]
+use = "dix/roba/token_access_request"
+
+[compositions.delete_request]
+use = "dix/roba/token_delete_request"
+
+[compositions.token]
+use = "dix/roba/token"
+
+[compositions.knot]
+use = "dix/norn/knot"
+config = { model = "knot.toml" }
+
+[functions.execute]
+description = "Execute explicitly known requests through owner-local Norn handlers."
+
+[functions.handle_create]
+description = "Validate and handle one token create request."
+
+[functions.handle_list]
+description = "Validate and handle one token list request."
+
+[functions.handle_info]
+description = "Validate and handle one token info request."
+
+[functions.handle_access]
+description = "Validate and handle one token access request."
+
+[functions.handle_delete]
+description = "Validate and handle one token delete request."

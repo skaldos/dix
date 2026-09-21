@@ -1,0 +1,4 @@
+name = "ContextListRequest"
+
+[fields.config]
+type = "object"

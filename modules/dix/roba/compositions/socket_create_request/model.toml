@@ -1,0 +1,25 @@
+name = "SocketCreateRequest"
+
+[fields.context_access]
+type = "object"
+
+[fields.socket_id]
+type = "string"
+
+[fields.name]
+type = "string"
+
+[fields.read]
+type = "array"
+
+[fields.write]
+type = "array"
+
+[fields.manage]
+type = "array"
+
+[fields.grant]
+type = "array"
+
+[fields.timeout]
+type = "number"

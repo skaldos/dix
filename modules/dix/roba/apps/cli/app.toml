@@ -16,5 +16,14 @@ use = "dix/roba/managed"
 [apps.context_app]
 use = "dix/roba/context"
 
+[apps.data]
+use = "dix/roba/data"
+
+[apps.token]
+use = "dix/roba/token"
+
+[apps.socket]
+use = "dix/roba/socket"
+
 [functions.main]
 description = "Run the explicit DIX ROBA daemon CLI."

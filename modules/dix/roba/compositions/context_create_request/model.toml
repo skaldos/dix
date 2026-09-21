@@ -1,0 +1,10 @@
+name = "ContextCreateRequest"
+
+[fields.config]
+type = "object"
+
+[fields.context_id]
+type = "string"
+
+[fields.name]
+type = "string"

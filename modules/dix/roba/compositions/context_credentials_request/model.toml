@@ -1,0 +1,7 @@
+name = "ContextCredentialsRequest"
+
+[fields.config]
+type = "object"
+
+[fields.context_id]
+type = "string"

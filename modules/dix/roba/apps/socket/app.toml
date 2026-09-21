@@ -1,0 +1,20 @@
+[app]
+id = "socket"
+
+[compositions.operations]
+use = "dix/roba/socket_operations"
+
+[functions.create]
+description = "Native ROBA socket create through explicit Context access."
+
+[functions.list]
+description = "Native ROBA socket list through explicit Context access."
+
+[functions.info]
+description = "Native ROBA socket info through explicit Context access."
+
+[functions.access]
+description = "Native ROBA socket access through explicit Context access."
+
+[functions.delete]
+description = "Native ROBA socket delete through explicit Context access."

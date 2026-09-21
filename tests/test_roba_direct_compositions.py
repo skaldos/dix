@@ -18,7 +18,7 @@ def _apis(root: Path):
     for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
         modules.load_module(first_party_module_path(module_id), module_id=module_id)
     result = {}
-    for kind in ("data", "token", "socket"):
+    for kind in ("data", "token", "socket", "data_operations"):
         result[kind] = compositions.create_instance(
             CompositionInstanceSpec(kind, f"dix/roba/{kind}", {}, root),
             owner_scope_id="test",
@@ -78,6 +78,19 @@ def test_direct_data_and_principals_keep_read_write_independent(
         )
         writer_access = _access(locator, str(writer["token"]))
         reader_access = _access(locator, str(reader["token"]))
+        operation_request = {
+            "access": writer_access,
+            "key": "through-norn",
+            "value": "yes",
+            "instance_id": "",
+            "timeout": 5.0,
+        }
+        operations = apis["data_operations"]
+        assert operations.require("execute")({
+            "ignored": {"anything": True}, "set": operation_request,
+        })["set"]["key"] == "through-norn"
+        with pytest.raises(Exception, match="strand input value is incompatible"):
+            operations.require("handle_set")({"key": "missing-access"})
         with monkeypatch.context() as patch:
             def reject_read(*_args: object, **_kwargs: object) -> None:
                 raise AssertionError("unexpected read before write")

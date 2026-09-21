@@ -1,0 +1,14 @@
+[app]
+id = "data"
+
+[compositions.operations]
+use = "dix/roba/data_operations"
+
+[functions.get]
+description = "Read one key through explicit Context access."
+
+[functions.set]
+description = "Write one JSON value without a preceding read."
+
+[functions.delete]
+description = "Delete one key without a preceding read."

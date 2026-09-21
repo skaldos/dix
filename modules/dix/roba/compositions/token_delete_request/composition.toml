@@ -1,0 +1,9 @@
+[composition]
+id = "token_delete_request"
+
+[compositions.strand]
+use = "dix/norn/strand"
+config = { spec = "strand.toml" }
+
+[functions.execute]
+description = "Validate a token delete request through Norn."

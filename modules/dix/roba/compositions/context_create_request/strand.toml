@@ -1,0 +1,9 @@
+[strand]
+id = "context_create_request"
+
+[input]
+type = "model"
+model = "model.toml"
+
+[output]
+type = "object"

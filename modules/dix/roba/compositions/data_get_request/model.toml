@@ -1,0 +1,13 @@
+name = "DataGetRequest"
+
+[fields.access]
+type = "object"
+
+[fields.key]
+type = "string"
+
+[fields.instance_id]
+type = "string"
+
+[fields.timeout]
+type = "number"

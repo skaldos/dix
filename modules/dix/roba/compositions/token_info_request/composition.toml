@@ -1,0 +1,9 @@
+[composition]
+id = "token_info_request"
+
+[compositions.strand]
+use = "dix/norn/strand"
+config = { spec = "strand.toml" }
+
+[functions.execute]
+description = "Validate a token info request through Norn."

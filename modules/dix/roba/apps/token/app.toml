@@ -1,0 +1,20 @@
+[app]
+id = "token"
+
+[compositions.operations]
+use = "dix/roba/token_operations"
+
+[functions.create]
+description = "Native ROBA token create through explicit Context access."
+
+[functions.list]
+description = "Native ROBA token list through explicit Context access."
+
+[functions.info]
+description = "Native ROBA token info through explicit Context access."
+
+[functions.access]
+description = "Native ROBA token access through explicit Context access."
+
+[functions.delete]
+description = "Native ROBA token delete through explicit Context access."

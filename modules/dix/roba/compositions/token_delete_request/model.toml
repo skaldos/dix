@@ -1,0 +1,10 @@
+name = "TokenDeleteRequest"
+
+[fields.context_access]
+type = "object"
+
+[fields.token_id]
+type = "string"
+
+[fields.timeout]
+type = "number"

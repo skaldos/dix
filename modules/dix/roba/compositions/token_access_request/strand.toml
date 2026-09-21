@@ -1,0 +1,9 @@
+[strand]
+id = "token_access_request"
+
+[input]
+type = "model"
+model = "model.toml"
+
+[output]
+type = "object"

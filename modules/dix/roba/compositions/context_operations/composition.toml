@@ -1,0 +1,30 @@
+[composition]
+id = "context_operations"
+
+[compositions.create_request]
+use = "dix/roba/context_create_request"
+
+[compositions.list_request]
+use = "dix/roba/context_list_request"
+
+[compositions.credentials_request]
+use = "dix/roba/context_credentials_request"
+
+[compositions.roba_context]
+use = "dix/roba/context"
+
+[compositions.knot]
+use = "dix/norn/knot"
+config = { model = "knot.toml" }
+
+[functions.execute]
+description = "Execute explicitly known requests through owner-local Norn handlers."
+
+[functions.handle_create]
+description = "Validate and handle one context create request."
+
+[functions.handle_list]
+description = "Validate and handle one context list request."
+
+[functions.handle_credentials]
+description = "Validate and handle one context credentials request."

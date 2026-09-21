@@ -1,0 +1,9 @@
+[composition]
+id = "context_list_request"
+
+[compositions.strand]
+use = "dix/norn/strand"
+config = { spec = "strand.toml" }
+
+[functions.execute]
+description = "Validate a context list request through Norn."

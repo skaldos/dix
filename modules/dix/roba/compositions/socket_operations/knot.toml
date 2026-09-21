@@ -1,0 +1,22 @@
+[knot]
+id = "socket_operations"
+
+[fields.create]
+strand = "create_request"
+handler = "handle_create"
+
+[fields.list]
+strand = "list_request"
+handler = "handle_list"
+
+[fields.info]
+strand = "info_request"
+handler = "handle_info"
+
+[fields.access]
+strand = "access_request"
+handler = "handle_access"
+
+[fields.delete]
+strand = "delete_request"
+handler = "handle_delete"

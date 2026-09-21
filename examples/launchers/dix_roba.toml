@@ -1,5 +1,5 @@
 [launcher]
-name = "dix-roba"
+name = "dix-roba-cli"
 adapter = "python_cli"
 application = "dix/roba/cli"
 function = "main"

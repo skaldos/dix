@@ -1,0 +1,7 @@
+name = "TokenListRequest"
+
+[fields.context_access]
+type = "object"
+
+[fields.timeout]
+type = "number"
