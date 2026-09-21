@@ -19,6 +19,18 @@ CONTROL_CONTEXT_ID = "dix.control"
 ROOT_SOCKET_ID = "admin"
 
 
+class ControlCleanupError(RuntimeError):
+    """Preserve the primary error and safe cleanup steps for composing owners."""
+
+    def __init__(self, primary: Exception, steps: list[str]) -> None:
+        self.primary = primary
+        self.cleanup_failures = tuple(steps)
+        super().__init__(
+            f"control operation failed ({type(primary).__name__}); "
+            f"cleanup failures: {' | '.join(steps)}"
+        )
+
+
 class ConfigApi(Protocol):
     def require(self, function_id: str) -> Callable[..., object]: ...
 
@@ -101,7 +113,7 @@ class Runtime:
                 except ResourceNotFound:
                     pass
                 except Exception as cleanup_error:  # noqa: BLE001
-                    cleanup_errors.append(f"root socket cleanup: {cleanup_error}")
+                    cleanup_errors.append(f"root socket cleanup: {type(cleanup_error).__name__}")
             if context is not None:
                 try:
                     _control_client(
@@ -111,7 +123,9 @@ class Runtime:
                         self._timeout(values),
                     ).context_delete(context_id=CONTROL_CONTEXT_ID)
                 except Exception as cleanup_error:  # noqa: BLE001
-                    cleanup_errors.append(f"control context cleanup: {cleanup_error}")
+                    cleanup_errors.append(
+                        f"control context cleanup: {type(cleanup_error).__name__}"
+                    )
             _raise_with_cleanup(error, cleanup_errors)
         assert context is not None
         assert root_socket is not None
@@ -201,14 +215,16 @@ class Runtime:
                 except ResourceNotFound:
                     pass
                 except Exception as cleanup_error:  # noqa: BLE001
-                    cleanup_errors.append(f"manager socket cleanup: {cleanup_error}")
+                    cleanup_errors.append(f"manager socket cleanup: {type(cleanup_error).__name__}")
             if instance_attempted:
                 try:
                     registry_owner.instance_delete(instance_id=context_id)
                 except ResourceNotFound:
                     pass
                 except Exception as cleanup_error:  # noqa: BLE001
-                    cleanup_errors.append(f"registry instance cleanup: {cleanup_error}")
+                    cleanup_errors.append(
+                        f"registry instance cleanup: {type(cleanup_error).__name__}"
+                    )
             try:
                 _control_client(
                     control_locator,
@@ -217,7 +233,7 @@ class Runtime:
                     self._timeout(values),
                 ).context_delete(context_id=context_id)
             except Exception as cleanup_error:  # noqa: BLE001
-                cleanup_errors.append(f"target context cleanup: {cleanup_error}")
+                cleanup_errors.append(f"target context cleanup: {type(cleanup_error).__name__}")
             _raise_with_cleanup(error, cleanup_errors)
         assert socket_record is not None
         return {
@@ -239,9 +255,7 @@ class Runtime:
             self._timeout(values),
         )
         return {
-            "context_locator": _state_string(
-                manager.get("context_locator"), "context_locator"
-            ),
+            "context_locator": _state_string(manager.get("context_locator"), "context_locator"),
             "owner_token": _state_string(manager.get("owner_token"), "owner_token"),
         }
 
@@ -352,7 +366,5 @@ def _required_string(value: object, name: str) -> str:
 
 def _raise_with_cleanup(error: Exception, cleanup_errors: list[str]) -> None:
     if cleanup_errors:
-        raise RuntimeError(
-            f"{error}; cleanup failures: {' | '.join(cleanup_errors)}"
-        ) from error
+        raise ControlCleanupError(error, cleanup_errors) from None
     raise error

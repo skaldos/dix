@@ -305,3 +305,104 @@ def test_real_assign_write_failpoints_and_rebind_detach_compensation(real_manage
             assert m("get")(record["assignment_id"]) == original_record
             assert m("credentials")(record["assignment_id"]) == token
             assert len(data.tokens()) == 2
+
+
+@pytest.mark.parametrize("after", [False, True])
+def test_initial_allocation_failure_does_not_guess_ownership(real_manager, monkeypatch, after):
+    from roba.transport import TransportClient
+
+    r = real_manager
+    r.control.require("create_context")("foreign")
+    original = TransportClient.request
+
+    def fault(self, method, path, **kwargs):
+        if (
+            method == "POST"
+            and path == "/contexts"
+            and kwargs.get("json_body", {}).get("id") == "lost"
+        ):
+            if after:
+                original(self, method, path, **kwargs)
+            raise RuntimeError("lost allocation response")
+        return original(self, method, path, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(TransportClient, "request", fault)
+        with pytest.raises(RuntimeError):
+            r.manager.require("create")("lost")
+    r.controller.context_info(context_id="foreign")
+    if after:
+        # No returned Owner credential: a live ID is not proof of ownership.
+        r.controller.context_info(context_id="lost")
+        r.controller.context_delete(context_id="lost")
+    else:
+        with pytest.raises(ResourceNotFound):
+            r.controller.context_info(context_id="lost")
+    assert r.manager.require("list")() == []
+
+
+@pytest.mark.parametrize("stage", ["control", "manager", "token"])
+def test_real_secondary_cleanup_failure_preserves_primary_and_safe_steps(
+    real_manager, monkeypatch, stage
+):
+    from roba import ContextApi, ControlApi
+
+    r = real_manager
+    m = r.manager.require
+    m("create")("keep")
+    r.control.require("create_context")("data")
+    socket_create = ContextApi.socket_create
+    context_delete = ControlApi.context_delete
+    token_delete = ContextApi.token_delete
+    state_set = ContextApi.set
+
+    def socket_failure(self, **kwargs):
+        key = "broken" if stage == "control" else "credentials"
+        if kwargs.get("socket_id") == key:
+            raise RuntimeError("primary-secret")
+        return socket_create(self, **kwargs)
+
+    def projection_failure(self, key, value):
+        if "/contexts/keep/" in str(self.transport.socket):
+            raise RuntimeError("primary-secret")
+        return state_set(self, key, value)
+
+    def context_cleanup_failure(self, **kwargs):
+        if kwargs.get("context_id") == "broken":
+            raise RuntimeError("cleanup-secret")
+        return context_delete(self, **kwargs)
+
+    def token_cleanup_failure(self, **kwargs):
+        if kwargs.get("token_id") != "owner":
+            raise RuntimeError("cleanup-secret")
+        return token_delete(self, **kwargs)
+
+    with monkeypatch.context() as patch:
+        if stage == "token":
+            patch.setattr(ContextApi, "set", projection_failure)
+            patch.setattr(ContextApi, "token_delete", token_cleanup_failure)
+        else:
+            patch.setattr(ContextApi, "socket_create", socket_failure)
+            patch.setattr(ControlApi, "context_delete", context_cleanup_failure)
+        with pytest.raises(RuntimeError) as caught:
+            if stage == "token":
+                m("assign")("keep", "data", "token", ["read"])
+            else:
+                m("create")("broken")
+    error = caught.value
+    assert error.primary.args == ("primary-secret",)
+    assert error.cleanup_failures
+    assert ("token" if stage == "token" else "target context") in str(error)
+    assert "primary-secret" not in str(error) and "cleanup-secret" not in str(error)
+    r.controller.context_info(context_id="keep")
+    r.controller.context_info(context_id="data")
+    if stage != "token":
+        r.controller.context_info(context_id="broken")
+        r.controller.context_delete(context_id="broken")
+    else:
+        access = r.control.require("context_credentials")("data")
+        owner = r.client.context(locator=access["context_locator"], token=access["owner_token"])
+        for token in owner.tokens():
+            if token["id"] != "owner":
+                owner.token_delete(token_id=token["id"])
+    assert m("list")() == []

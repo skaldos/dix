@@ -122,6 +122,12 @@ Crash-Recovery oder Multiwriter-Garantie.** Manager-Verwaltung in V0 nicht neben
 Teilfehler koennen Reste hinterlassen; gemeldete Schritte pruefen. Vorhandene/wiederverwendete
 Tokens und fremde Contexts sind nie Ziele der Bereinigung.
 
+Scheitert die erste Context-Erzeugung, bevor DIX die Ownership-Antwort erhaelt, kann das Ergebnis
+unbekannt sein. DIX loescht keinen Context allein deshalb, weil dessen ID jetzt existiert: Er
+koennte fremd sein. Explizit ueber Control pruefen. Spaetere Registrierungsfehler nach erhaltener
+Erzeugungsantwort bereinigen dagegen den bekannt neu besessenen Context.
+
+
 ```sh
 uv run --extra roba python /tmp/dix-roba.py daemon stop --daemon_id work
 ```

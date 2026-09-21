@@ -25,9 +25,11 @@ class ManagementError(RuntimeError):
     """A failed operation with secret-free diagnostics and explicit cleanup evidence."""
 
     def __init__(self, operation: str, primary: Exception, cleanup: list[str]) -> None:
-        if isinstance(primary, ManagementError):
-            cleanup = [*primary.cleanup_failures, *cleanup]
-            primary = primary.primary
+        # Control and Manager runtimes share these exception attributes without
+        # importing each other's dynamically loaded runtime modules.
+        nested = getattr(primary, "cleanup_failures", ())
+        cleanup = [*nested, *cleanup]
+        primary = getattr(primary, "primary", primary)
         self.primary = primary
         self.cleanup_failures = tuple(cleanup)
         message = f"{operation} failed ({type(primary).__name__})"
@@ -48,7 +50,11 @@ def _changes(operation: str):
             try:
                 action()
             except Exception as cleanup_error:  # noqa: BLE001
-                cleanup.append(f"{label} ({type(cleanup_error).__name__})")
+                nested = getattr(cleanup_error, "cleanup_failures", ())
+                if nested:
+                    cleanup.extend(f"{label}: {step}" for step in nested)
+                else:
+                    cleanup.append(f"{label} ({type(cleanup_error).__name__})")
         raise ManagementError(operation, error, cleanup) from None
 
 
@@ -167,6 +173,7 @@ class Runtime:
     def _discard_created_context(self, context_id: str) -> None:
         # All actions are attempted, even when one cleanup fails.
         failures = []
+        primary = None
         actions = [
             ("target context", lambda: self._controller().context_delete(context_id=context_id)),
             ("registry socket", lambda: self._registry().socket_delete(socket_id=context_id)),
@@ -175,10 +182,12 @@ class Runtime:
         for label, action in actions:
             try:
                 _absent_ok(action)
-            except Exception:  # noqa: BLE001
-                failures.append(label)
+            except Exception as error:  # noqa: BLE001
+                primary = primary or error
+                failures.append(f"{label} ({type(error).__name__})")
         if failures:
-            raise RuntimeError("cleanup incomplete: " + ", ".join(failures))
+            assert primary is not None
+            raise ManagementError(f"cleanup Context {context_id}", primary, failures) from None
 
     def create(self, manager_id: str, name: str = "") -> dict[str, object]:
         manager_id = _id(manager_id, "manager id")

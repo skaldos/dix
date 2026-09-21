@@ -127,6 +127,12 @@ crash recovery, distributed synchronization or concurrent-writer guarantee. Do n
 mutate Manager administration in this version. A failed call can leave partial state; inspect
 its reported steps. Existing/reused tokens and foreign Contexts are never compensation targets.
 
+
+If initial Context allocation fails before its ownership response reaches DIX, its outcome may
+be unknown. DIX does not delete a Context merely because that ID now exists: it could be foreign.
+Inspect it explicitly through Control. Later registration failures after a received creation
+response do compensate the known newly owned Context.
+
 Stop only your owned daemon:
 
 ```sh
