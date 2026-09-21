@@ -5,8 +5,8 @@ from pathlib import Path
 import dix_roba_state_runtime_test_import as runtime_module
 import pytest
 from dix_roba_state_test_support import (
+    FakeAccess,
     FakeContext,
-    FakeControl,
     FakeModels,
 )
 
@@ -16,7 +16,7 @@ Runtime = runtime_module.Runtime
 
 
 class _FakeClient:
-    def __init__(self, *, timeout: float) -> None:
+    def __init__(self, *, timeout: float, env: dict) -> None:
         assert timeout == 5.0
 
     def context(self, *, locator: str, token: str) -> FakeContext:
@@ -54,7 +54,7 @@ def _runtime(tmp_path: Path, remote: FakeContext, *, config: dict[str, object] |
         context=_context(tmp_path),
         config={"model": model_path.name, "context_id": "shared", **(config or {})},
         models=FakeModels(),
-        control=FakeControl(remote),
+        context_access=FakeAccess(remote),
     )
 
 
@@ -108,7 +108,7 @@ def test_model_path_and_context_id_are_explicitly_bounded(tmp_path: Path) -> Non
                 context=_context(tmp_path),
                 config=config,
                 models=FakeModels(),
-                control=FakeControl(FakeContext({})),
+                context_access=FakeAccess(FakeContext({})),
             )
 
 
@@ -127,10 +127,36 @@ def test_remote_multifield_write_is_sequential_and_not_rollback_claim(tmp_path: 
         context=_context(tmp_path),
         config={"model": model_path.name, "context_id": "shared"},
         models=FakeModels(),
-        control=FakeControl(remote),
+        context_access=FakeAccess(remote),
     )
 
     with pytest.raises(RuntimeError, match="second write failed"):
         runtime.set({"first": "x", "second": "y"})
     assert remote.writes == [("first", "x"), ("second", "y")]
     assert remote.state_value == {"first": "x", "second": "b"}
+
+
+def test_explicit_access_does_not_consult_control(tmp_path: Path) -> None:
+    remote = FakeContext({"value": "before"}, credentials_error=AssertionError("no Control"))
+    global _CURRENT_REMOTE
+    _CURRENT_REMOTE = remote
+    runtime_module._MODULE.RobaClient = _FakeClient
+    _model_spec(tmp_path / "state_model.toml")
+    runtime = Runtime(
+        context=_context(tmp_path),
+        config={"model": "state_model.toml", "access": {
+            "context_locator": "unix:/tmp/fake-context.sock", "token": "owner"}},
+        models=FakeModels(), context_access=FakeAccess(remote),
+    )
+    assert runtime.get() == {"value": "before"}
+    assert runtime.set({"value": "after"}) is True
+    remote.fail_on = "value"
+    with pytest.raises(RuntimeError, match="value write failed"):
+        runtime.set({"value": "fail"})
+
+
+def test_ambiguous_or_missing_access_config_fails(tmp_path: Path) -> None:
+    for config in ({"access": {}, "context_id": "shared"}, {}):
+        with pytest.raises(ValueError, match="exactly one"):
+            Runtime(context=_context(tmp_path), config=config, models=FakeModels(),
+                    context_access=FakeAccess(FakeContext({})))

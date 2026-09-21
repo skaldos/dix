@@ -4,8 +4,8 @@ id = "state"
 [compositions.models]
 use = "dix/state/models"
 
-[compositions.control]
-use = "dix/roba/control"
+[compositions.context_access]
+use = "dix/roba/context_access"
 
 [functions.get]
 description = "Read and validate the modeled state of an existing ROBA context."

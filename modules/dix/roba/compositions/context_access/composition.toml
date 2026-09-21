@@ -1,0 +1,14 @@
+[composition]
+id = "context_access"
+
+[compositions.control]
+use = "dix/roba/control"
+
+[functions.resolve]
+description = "Validate an explicit direct Context locator and token without contacting Control."
+
+[functions.from_control]
+description = "Read a centrally registered Context owner access."
+
+[functions.from_manager]
+description = "Read one assigned access through an explicit Manager credential socket."

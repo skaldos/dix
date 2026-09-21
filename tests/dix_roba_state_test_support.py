@@ -47,17 +47,19 @@ class FakeContext:
         self.state_value[key] = value
 
 
-class FakeControl:
+class FakeAccess:
     def __init__(self, remote: FakeContext) -> None:
         self.remote = remote
 
     def require(self, function_id: str) -> Callable[..., object]:
-        assert function_id == "context_credentials"
+        if function_id == "resolve":
+            return lambda value: dict(value)
+        assert function_id == "from_control"
 
         def credentials(context_id: str) -> dict[str, str]:
             assert context_id == "shared"
             if self.remote.credentials_error is not None:
                 raise self.remote.credentials_error
-            return {"context_locator": "unix:/tmp/fake-context.sock", "owner_token": "owner"}
+            return {"context_locator": "unix:/tmp/fake-context.sock", "token": "owner"}
 
         return credentials

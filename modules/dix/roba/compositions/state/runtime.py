@@ -8,6 +8,7 @@ from typing import Protocol, cast
 
 from pydantic import BaseModel
 from roba import RobaClient
+from roba.transport import validate_timeout
 
 from dix.core.composition import CompositionRuntimeContext
 
@@ -16,7 +17,7 @@ class ModelsApi(Protocol):
     def require(self, function_id: str) -> Callable[..., object]: ...
 
 
-class ControlApi(Protocol):
+class AccessApi(Protocol):
     def require(self, function_id: str) -> Callable[..., object]: ...
 
 
@@ -29,18 +30,25 @@ class Runtime:
         context: CompositionRuntimeContext,
         config: Mapping[str, object],
         models: ModelsApi,
-        control: ControlApi,
+        context_access: AccessApi,
     ) -> None:
         self.context = context
         self.config = config
-        context_id = _required_string(config.get("context_id"), "context_id")
+        if ("context_id" in config) == ("access" in config):
+            raise ValueError("configure exactly one of context_id or access")
+        self._access_api = context_access
+        self._access = (
+            context_access.require("resolve")(config["access"]) if "access" in config else None
+        )
+        self._context_id = (
+            _required_string(config["context_id"], "context_id") if "context_id" in config else None
+        )
+        self._timeout = validate_timeout(config.get("timeout", 5.0))
         model_spec = _load_model_spec(context.config_base_dir, config.get("model"))
         resolved = models.require("resolve")(model_spec)
         if not isinstance(resolved, type) or not issubclass(resolved, BaseModel):
             raise TypeError("state model resolver must return a Pydantic model type")
         self._model_type = resolved
-        self._context_id = context_id
-        self._control = control
 
     def get(self) -> dict[str, object]:
         """Read, validate, and detach the modeled ROBA Context state."""
@@ -67,12 +75,14 @@ class Runtime:
         return True
 
     def _remote_context(self):
-        credentials = self._control.require("context_credentials")(self._context_id)
+        credentials = self._access
+        if credentials is None:
+            credentials = self._access_api.require("from_control")(self._context_id)
         if not isinstance(credentials, Mapping):
-            raise TypeError("ROBA context credentials must be a mapping")
+            raise TypeError("ROBA context access must be a mapping")
         locator = _required_string(credentials.get("context_locator"), "context_locator")
-        token = _required_string(credentials.get("owner_token"), "owner_token")
-        return RobaClient(timeout=5.0).context(locator=locator, token=token)
+        token = _required_string(credentials.get("token"), "token")
+        return RobaClient(env={}, timeout=self._timeout).context(locator=locator, token=token)
 
 
 def _load_model_spec(config_base_dir: Path, configured_path: object) -> dict[str, object]:
