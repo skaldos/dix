@@ -25,5 +25,8 @@ use = "dix/roba/token"
 [apps.socket]
 use = "dix/roba/socket"
 
+[apps.instance]
+use = "dix/roba/instance"
+
 [functions.main]
 description = "Run the explicit DIX ROBA daemon CLI."

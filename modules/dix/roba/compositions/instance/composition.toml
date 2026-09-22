@@ -1,0 +1,14 @@
+[composition]
+id = "instance"
+
+[compositions.context_access]
+use = "dix/roba/context_access"
+
+[functions.create]
+description = "Create one native Instance using explicit Context manage access."
+
+[functions.snapshot]
+description = "Read one native Instance snapshot using Instance read access."
+
+[functions.delete]
+description = "Delete one native Instance and revoke its resource grants."

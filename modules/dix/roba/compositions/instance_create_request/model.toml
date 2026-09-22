@@ -1,0 +1,16 @@
+name = "InstanceCreateRequest"
+
+[fields.context_access]
+type = "object"
+
+[fields.instance_id]
+type = "string"
+
+[fields.name]
+type = "string"
+
+[fields.state]
+type = "object"
+
+[fields.timeout]
+type = "number"

@@ -1,0 +1,14 @@
+[app]
+id = "instance"
+
+[compositions.operations]
+use = "dix/roba/instance_operations"
+
+[functions.create]
+description = "Create one native ROBA Instance through explicit Context access."
+
+[functions.snapshot]
+description = "Read one native ROBA Instance snapshot."
+
+[functions.delete]
+description = "Delete one native ROBA Instance and revoke its grants."

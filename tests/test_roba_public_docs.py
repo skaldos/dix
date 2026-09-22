@@ -13,12 +13,14 @@ def test_bilingual_roba_docs_cover_reduced_capability_contract() -> None:
         for command in (
             "managed start", "context create", "context list", "context credentials",
             "token create", "socket create", "data set", "data get", "daemon stop",
+            "instance create", "instance snapshot", "instance delete",
         ):
             assert command in text
         for concept in (
             "dix/roba/context_access", "dix/roba/state", "--value_json",
             "--write context", "dix-roba-cli", "DIX_ROBA_RUNTIME_ROOT",
             "DIX_ROBA_LOGS_ROOT", "grant",
+            "dix/roba/instance", "--state_json",
         ):
             assert concept in text
         for obsolete in (

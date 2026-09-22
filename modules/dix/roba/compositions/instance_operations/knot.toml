@@ -1,0 +1,14 @@
+[knot]
+id = "instance_operations"
+
+[fields.create]
+strand = "create_request"
+handler = "handle_create"
+
+[fields.snapshot]
+strand = "snapshot_request"
+handler = "handle_snapshot"
+
+[fields.delete]
+strand = "delete_request"
+handler = "handle_delete"

@@ -26,6 +26,7 @@ class Runtime:
         data: ApplicationApi,
         token: ApplicationApi,
         socket: ApplicationApi,
+        instance: ApplicationApi,
     ) -> None:
         self.context = context
         self.config = config
@@ -37,6 +38,7 @@ class Runtime:
         self.data = data
         self.token = token
         self.socket = socket
+        self.instance = instance
 
     def main(self, argv: Sequence[str]) -> int:
         """Run the explicit DIX ROBA daemon CLI."""
@@ -50,6 +52,7 @@ class Runtime:
                 "data": self.data,
                 "token": self.token,
                 "socket": self.socket,
+                "instance": self.instance,
             },
             argv=argv,
         )

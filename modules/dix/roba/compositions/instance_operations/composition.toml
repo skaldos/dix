@@ -1,0 +1,30 @@
+[composition]
+id = "instance_operations"
+
+[compositions.create_request]
+use = "dix/roba/instance_create_request"
+
+[compositions.snapshot_request]
+use = "dix/roba/instance_snapshot_request"
+
+[compositions.delete_request]
+use = "dix/roba/instance_delete_request"
+
+[compositions.instance]
+use = "dix/roba/instance"
+
+[compositions.knot]
+use = "dix/norn/knot"
+config = { model = "knot.toml" }
+
+[functions.execute]
+description = "Execute known Instance requests through owner-local Norn handlers."
+
+[functions.handle_create]
+description = "Validate and handle one Instance create request."
+
+[functions.handle_snapshot]
+description = "Validate and handle one Instance snapshot request."
+
+[functions.handle_delete]
+description = "Validate and handle one Instance delete request."

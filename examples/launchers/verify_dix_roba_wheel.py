@@ -113,6 +113,32 @@ def main() -> int:
                     context_id="data", **config,
                 )["owner_token"]
                 locator = str(created["context_locator"])
+                instance_app = applications.create_instance(
+                    ApplicationInstanceSpec("instance", "dix/roba/instance", {}, root),
+                    owner_scope_id="wheel",
+                )
+                assert instance_app.api.require("create")(
+                    locator=locator, token=owner, instance_id="from-app",
+                    state_json='{"value":3}',
+                )["id"] == "from-app"
+                assert instance_app.api.require("snapshot")(
+                    locator=locator, token=owner, instance_id="from-app",
+                )["state"] == {"value": 3}
+                assert instance_app.api.require("delete")(
+                    locator=locator, token=owner, instance_id="from-app",
+                )["deleted"] == "from-app"
+                assert cli.api.require("main")([
+                    "instance", "create", "--locator", locator, "--token", owner,
+                    "--instance_id", "from-cli", "--state_json", '{"via":"wheel"}',
+                ]) == 0
+                assert cli.api.require("main")([
+                    "instance", "snapshot", "--locator", locator, "--token", owner,
+                    "--instance_id", "from-cli",
+                ]) == 0
+                assert cli.api.require("main")([
+                    "instance", "delete", "--locator", locator, "--token", owner,
+                    "--instance_id", "from-cli",
+                ]) == 0
                 token_app = applications.create_instance(
                     ApplicationInstanceSpec("token", "dix/roba/token", {}, root),
                     owner_scope_id="wheel",

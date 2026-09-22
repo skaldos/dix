@@ -39,7 +39,7 @@ uv run --frozen --extra roba python /tmp/dix-roba-cli.py context credentials \
 returns public ROBA metadata, never Owner secrets. `context credentials` requires a
 previously registered Context; it cannot recover a foreign Owner.
 
-## Direct data and native principals
+## Instance topology, direct data and native principals
 
 Supply a concrete absolute `unix:` Context locator and a nonempty token, **or** a
 concrete capability-socket locator with no `--token`. No ambient ROBA token, instance
@@ -58,13 +58,32 @@ uv run --frozen --extra roba python /tmp/dix-roba-cli.py data set \
   --key example --value_json '"hello"'
 uv run --frozen --extra roba python /tmp/dix-roba-cli.py data get \
   --locator unix:/absolute/context/ctx.sock --token OWNER --key example
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py instance create \
+  --locator unix:/absolute/context/ctx.sock --token OWNER \
+  --instance_id work --state_json '{"started":true}'
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py instance snapshot \
+  --locator unix:/absolute/context/ctx.sock --token READER --instance_id work
+uv run --frozen --extra roba python /tmp/dix-roba-cli.py instance delete \
+  --locator unix:/absolute/context/ctx.sock --token OWNER --instance_id work
 ```
 
 `data get` prints one JSON value, including JSON `null` and quoted strings. `data set`
 parses exactly one JSON value before writing; strings, numbers, booleans, lists, objects
 and null are accepted. Direct `data set/delete` issue **one native key operation with no
 pre-read**. Add `--instance_id EXISTING_ID` to address one existing Instance's state.
-There is no Instance creation, partial-model update or patch semantics in this API.
+The direct data API does not create Instances or provide partial-model updates or patches.
+
+`instance create` uses native ROBA topology. It requires `manage` on `context`; its
+optional `--name` defaults to `--instance_id`, and `--state_json` accepts exactly one
+initial JSON object (default `{}`). Invalid JSON, arrays, scalars, `NaN` and other
+non-finite numbers fail before remote creation. `instance snapshot` requires `read`
+on `instance:ID`, not Context-wide read. `instance delete` requires `manage` on
+`context` **or** `instance:ID`. It returns ROBA's native `deleted`/`revoked_from`
+result: grants for that Instance resource are removed from tokens and sockets;
+the principals and their other rights remain. Recreating the same ID does not
+restore those grants. Create does **not** mint a token or socket or grant access.
+All three operations accept the same explicit token or tokenless capability-socket
+access as direct data; no Control/Owner fallback or inferred State scope is used.
 
 `token` and `socket` each expose `create`, `list`, `info`, `access`, `delete`.
 `--read`, `--write`, `--manage` and `--grant` are repeatable options accepting native
@@ -86,16 +105,19 @@ before writing changed fields; it requires Read **and** Write and is not atomic.
   `from_context(context_id)`. Token may be `null` for a capability socket. The direct
   resolver does not consult Control. `dix/roba/context_access_strand` exposes the same
   explicit boundary through Norn.
-- `dix/roba/data`: native `get/set/delete` for one key. `dix/roba/token` and
+- `dix/roba/instance`: native `create/snapshot/delete` on one Context;
+  initial `state` must be a JSON object. `dix/roba/data`: native `get/set/delete`
+  for one key. `dix/roba/token` and
   `dix/roba/socket`: native principal operations. These compositions can be consumed
   directly with an explicit access value, independent of the CLI.
-- `dix/roba/{context,data,token,socket}_operations`: owner-local Knots with known
+- `dix/roba/{context,instance,data,token,socket}_operations`: owner-local Knots with known
   request Strands and exposed `handle_*` functions. They validate direct handler calls
   too. `execute` processes supplied known fields in spec order; unknown root fields
   are ignored. Earlier effects are not rolled back if a later field fails.
-- Apps `daemon`, `managed`, `control`, `context`, `data`, `token`, `socket` are composed
+- Apps `daemon`, `managed`, `control`, `context`, `instance`, `data`, `token`, `socket` are composed
   by `dix/roba/cli`. The CLI is argument-based; no generic JSON request file is
-  required. `--value_json` is only the encoding of **one** data value.
+  required. `--value_json` is only the encoding of **one** data value;
+  `--state_json` is only **one** initial Instance object.
 
 The modeled State composition still accepts exactly one of `context_id` (Owner from the
 DIX registry) or explicit `access`, plus a relative owner-local model path. Direct

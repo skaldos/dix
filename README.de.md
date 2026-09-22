@@ -285,4 +285,4 @@ Apache License 2.0. Siehe [`LICENSE`](LICENSE).
 
 ## ROBA Context-Capabilities
 
-[Explizite Context-, Token-/Socket- und Daten-CLI-Beispiele](modules/dix/roba/README.de.md).
+[Explizite Context-, Instanz-, Token-/Socket- und Daten-CLI-Beispiele](modules/dix/roba/README.de.md).
