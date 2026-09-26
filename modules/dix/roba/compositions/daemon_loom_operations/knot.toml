@@ -1,0 +1,14 @@
+[knot]
+id = "roba_daemon_loom_operations"
+
+[fields.start]
+strand = "daemon_config"
+handler = "handle_start"
+
+[fields.status]
+strand = "daemon_config"
+handler = "handle_status"
+
+[fields.stop]
+strand = "daemon_config"
+handler = "handle_stop"

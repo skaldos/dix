@@ -1,0 +1,10 @@
+[strand]
+id = "roba_daemon_loom_connection"
+
+[input]
+type = "model"
+model = "model.toml"
+
+[output]
+type = "model"
+model = "model.toml"

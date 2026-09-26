@@ -1,0 +1,65 @@
+[loom]
+id = "roba_daemon"
+
+[[entry]]
+target = "daemon"
+value = true
+
+[objects.daemon]
+description = "Use the configured ROBA daemon."
+strand = "daemon_config"
+
+[[objects.daemon.offers]]
+target = "start"
+value = true
+
+[[objects.daemon.offers]]
+target = "status"
+value = true
+
+[[objects.daemon.offers]]
+target = "stop"
+value = true
+
+[objects.start]
+description = "Start the configured ROBA daemon."
+strand = "daemon_config"
+knot = "operations"
+field = "start"
+
+[[objects.start.offers]]
+target = "connection"
+value = true
+
+[objects.connection]
+description = "Use the fresh capability-carrying ROBA connection."
+strand = "connection"
+
+[[objects.connection.offers]]
+target = "daemon"
+fields = ["daemon_id", "runtime_root", "logs_root", "timeout"]
+
+[objects.status]
+description = "Read the configured ROBA daemon status."
+strand = "daemon_config"
+knot = "operations"
+field = "status"
+
+[[objects.status.offers]]
+target = "daemon_status"
+value = true
+
+[objects.daemon_status]
+description = "Inspect the native ROBA daemon status."
+strand = "daemon_status"
+offers = []
+
+[objects.stop]
+description = "Stop the configured ROBA daemon."
+strand = "daemon_config"
+knot = "operations"
+field = "stop"
+
+[[objects.stop.offers]]
+target = "daemon"
+value = true

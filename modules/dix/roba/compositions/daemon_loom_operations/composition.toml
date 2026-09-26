@@ -1,0 +1,24 @@
+[composition]
+id = "daemon_loom_operations"
+
+[compositions.daemon_config]
+use = "dix/roba/daemon_loom_config"
+
+[compositions.roba_daemon]
+use = "dix/roba/daemon"
+
+[compositions.knot]
+use = "dix/norn/knot"
+config = { model = "knot.toml" }
+
+[functions.execute]
+description = "Execute explicit ROBA daemon Loom requests through owner-local handlers."
+
+[functions.handle_start]
+description = "Start one explicitly configured ROBA daemon."
+
+[functions.handle_status]
+description = "Read native status from one explicitly configured ROBA daemon."
+
+[functions.handle_stop]
+description = "Stop one explicitly configured ROBA daemon and return its configuration."

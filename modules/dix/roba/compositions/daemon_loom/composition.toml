@@ -1,0 +1,21 @@
+[composition]
+id = "daemon_loom"
+
+[compositions.daemon_config]
+use = "dix/roba/daemon_loom_config"
+
+[compositions.connection]
+use = "dix/roba/daemon_loom_connection"
+
+[compositions.daemon_status]
+use = "dix/roba/daemon_loom_status"
+
+[compositions.operations]
+use = "dix/roba/daemon_loom_operations"
+
+[compositions.loom]
+use = "dix/norn/loom"
+config = { spec = "loom.toml" }
+
+[functions.execute]
+description = "Traverse the real ROBA daemon lifecycle through closed Loom references."

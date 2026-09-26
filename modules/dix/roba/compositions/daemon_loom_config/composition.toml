@@ -1,0 +1,9 @@
+[composition]
+id = "daemon_loom_config"
+
+[compositions.strand]
+use = "dix/norn/strand"
+config = { spec = "strand.toml" }
+
+[functions.execute]
+description = "Materialize one explicit ROBA daemon Loom configuration."
