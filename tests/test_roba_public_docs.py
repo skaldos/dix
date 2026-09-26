@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
@@ -21,6 +23,7 @@ def test_bilingual_roba_docs_cover_reduced_capability_contract() -> None:
             "--write context", "dix-roba-cli", "DIX_ROBA_RUNTIME_ROOT",
             "DIX_ROBA_LOGS_ROOT", "grant",
             "dix/roba/instance", "--state_json",
+            "dix/roba/daemon_loom", "object_id", "description", "value",
         ):
             assert concept in text
         for obsolete in (
@@ -28,3 +31,34 @@ def test_bilingual_roba_docs_cover_reduced_capability_contract() -> None:
         ):
             assert obsolete not in text
         assert f"modules/dix/roba/{name}" in (ROOT / root_name).read_text()
+
+
+def _repl_snippet(path: Path) -> str:
+    text = path.read_text()
+    start = text.index("exec(r'''")
+    end = text.index("\n''')", start) + len("\n''')")
+    return text[start:end]
+
+
+def test_bilingual_daemon_loom_repl_is_identical_and_runs_without_secret_output() -> None:
+    english = _repl_snippet(ROOT / "modules/dix/roba/README.md")
+    german = _repl_snippet(ROOT / "modules/dix/roba/README.de.md")
+    assert english == german
+
+    completed = subprocess.run(
+        [sys.executable, "-c", english],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "entry: daemon" in completed.stdout
+    assert "stopped offer: start" in completed.stdout
+    assert "connection: connection str True" in completed.stdout
+    assert "running offers: ['status', 'stop']" in completed.stdout
+    assert "status: daemon_status 0" in completed.stdout
+    assert "after stop: daemon" in completed.stdout
+    assert "roba-control1" not in completed.stdout
+    assert "roba-control1" not in completed.stderr

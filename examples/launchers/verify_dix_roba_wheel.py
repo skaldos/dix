@@ -66,13 +66,20 @@ def main() -> int:
             from tempfile import TemporaryDirectory
 
             import roba
-            from dix.core import ApplicationComponent, ModuleComponent, create_core_component_registry
+            from dix.core import (
+                ApplicationComponent,
+                CompositionComponent,
+                ModuleComponent,
+                create_core_component_registry,
+            )
             from dix.core.application import ApplicationInstanceSpec
+            from dix.core.composition import CompositionInstanceSpec
             from dix.modules import first_party_module_path
 
             registry = create_core_component_registry()
             modules = registry.require("module", ModuleComponent)
             applications = registry.require("application", ApplicationComponent)
+            compositions = registry.require("composition", CompositionComponent)
             for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
                 modules.load_module(first_party_module_path(module_id), module_id=module_id)
             with TemporaryDirectory(prefix="dix-roba-wheel-") as raw:
@@ -88,6 +95,32 @@ def main() -> int:
                     "logs_root": str(root / "logs"),
                     "timeout": 5.0,
                 }
+                loom_config = {**config, "daemon_id": "wheel-loom"}
+                loom = compositions.create_instance(
+                    CompositionInstanceSpec(
+                        "daemon_loom", "dix/roba/daemon_loom", {}, root,
+                    ),
+                    owner_scope_id="wheel-loom",
+                )
+                loom_execute = loom.api.require("execute")
+                daemon_ref = loom_execute(loom_config)[0]
+                start_ref = loom_execute(
+                    daemon_ref["value"], daemon_ref["object_id"]
+                )[0]
+                connection_ref = loom_execute(
+                    start_ref["value"], start_ref["object_id"]
+                )[0]
+                assert isinstance(connection_ref["value"]["control_token"], str)
+                daemon_ref = loom_execute(
+                    connection_ref["value"], connection_ref["object_id"]
+                )[0]
+                running_refs = loom_execute(
+                    daemon_ref["value"], daemon_ref["object_id"]
+                )
+                assert [item["object_id"] for item in running_refs] == ["status", "stop"]
+                stop_ref = next(item for item in running_refs if item["object_id"] == "stop")
+                loom_execute(stop_ref["value"], stop_ref["object_id"])
+                compositions.destroy_instance("wheel-loom", "daemon_loom")
                 app = applications.create_instance(
                     ApplicationInstanceSpec("daemon", "dix/roba/daemon", {}, root),
                     owner_scope_id="wheel",
