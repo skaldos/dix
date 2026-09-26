@@ -20,3 +20,12 @@ to the same-named composition dependency of the immediate owner and its exposed 
 invokes only present declared fields in model order. Root use, missing bindings, private methods
 and asynchronous targets fail before the graph becomes visible. This is an immediate-owner
 capability, not a global registry or graph lookup.
+
+`dix/norn/loom` adds a closed, owner-local traversal boundary over those primitives. Its sole
+function is `execute(value, object_id=None)`, and both entry discovery and selected execution
+return only dictionaries with exactly `object_id`, `description`, and `value`. The value has
+already crossed the target object's Strand and is the complete value for a later selected call.
+Arrays remain one value; Loom never infers one-versus-many, scans source models, or registers
+providers globally. A Loom specification may project the whole value or explicitly named fields
+without renaming. Selected effect objects invoke an immediate-owner Knot and expose only the
+declared follow-up references.

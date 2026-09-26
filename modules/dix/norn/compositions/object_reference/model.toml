@@ -1,0 +1,10 @@
+name = "ObjectReference"
+
+[fields.object_id]
+type = "string"
+
+[fields.description]
+type = "string"
+
+[fields.value]
+type = "any"
