@@ -121,6 +121,52 @@ def main() -> int:
                 stop_ref = next(item for item in running_refs if item["object_id"] == "stop")
                 loom_execute(stop_ref["value"], stop_ref["object_id"])
                 compositions.destroy_instance("wheel-loom", "daemon_loom")
+                connection_config = {**config, "daemon_id": "wheel-connect"}
+                connection_loom = compositions.create_instance(
+                    CompositionInstanceSpec(
+                        "roba_loom", "dix/roba/loom", {}, root,
+                    ),
+                    owner_scope_id="wheel-connect",
+                )
+                connection_execute = connection_loom.api.require("execute")
+                connection_ref = connection_execute(connection_config)[0]
+                assert connection_ref["object_id"] == "connection"
+                daemon_ref = connection_execute(
+                    connection_ref["value"], connection_ref["object_id"]
+                )[0]
+                connect_ref = connection_execute(
+                    daemon_ref["value"], daemon_ref["object_id"]
+                )[0]
+                start_ref = connection_execute(
+                    connect_ref["value"], connect_ref["object_id"]
+                )[0]
+                connection_ref = connection_execute(
+                    start_ref["value"], start_ref["object_id"]
+                )[0]
+                assert isinstance(connection_ref["value"]["control_token"], str)
+                daemon_ref = connection_execute(
+                    connection_ref["value"], connection_ref["object_id"]
+                )[0]
+                connect_ref = connection_execute(
+                    daemon_ref["value"], daemon_ref["object_id"]
+                )[0]
+                running_refs = connection_execute(
+                    connect_ref["value"], connect_ref["object_id"]
+                )
+                assert [item["object_id"] for item in running_refs] == ["status", "stop"]
+                status_ref = next(
+                    item for item in running_refs if item["object_id"] == "status"
+                )
+                assert connection_execute(
+                    status_ref["value"], status_ref["object_id"]
+                )[0]["object_id"] == "daemon_status"
+                stop_ref = next(item for item in running_refs if item["object_id"] == "stop")
+                stopped_ref = connection_execute(
+                    stop_ref["value"], stop_ref["object_id"]
+                )[0]
+                assert stopped_ref["object_id"] == "connection"
+                assert stopped_ref["value"] == connection_config
+                compositions.destroy_instance("wheel-connect", "roba_loom")
                 app = applications.create_instance(
                     ApplicationInstanceSpec("daemon", "dix/roba/daemon", {}, root),
                     owner_scope_id="wheel",

@@ -357,3 +357,41 @@ def test_connection_loom_preserves_ambiguous_and_unreachable_runtime_errors(
         assert "request failed" in str(captured.value)
     finally:
         _cleanup(unreachable)
+
+
+def _blind_consumer(execute, seed: object) -> tuple[list[str], dict[str, object]]:
+    trace: list[str] = []
+
+    def choose(references: list[dict[str, object]], object_id: str) -> dict[str, object]:
+        assert all(tuple(item) == ("object_id", "description", "value") for item in references)
+        selected = _select(references, object_id)
+        trace.append(str(selected["object_id"]))
+        return selected
+
+    connection = choose(execute(seed), "connection")
+    daemon = choose(execute(connection["value"], connection["object_id"]), "daemon")
+    connect = choose(execute(daemon["value"], daemon["object_id"]), "connect")
+    start = choose(execute(connect["value"], connect["object_id"]), "start")
+    connection = choose(execute(start["value"], start["object_id"]), "connection")
+    daemon = choose(execute(connection["value"], connection["object_id"]), "daemon")
+    connect = choose(execute(daemon["value"], daemon["object_id"]), "connect")
+    running = execute(connect["value"], connect["object_id"])
+    status = choose(running, "status")
+    choose(execute(status["value"], status["object_id"]), "daemon_status")
+    stop = choose(running, "stop")
+    connection = choose(execute(stop["value"], stop["object_id"]), "connection")
+    return trace, connection
+
+
+def test_domain_blind_consumer_uses_only_closed_reference_contract(tmp_path: Path) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    config = _config(tmp_path, "blind")
+    try:
+        trace, stopped = _blind_consumer(instance.api.require("execute"), config)
+        assert trace == [
+            "connection", "daemon", "connect", "start", "connection", "daemon",
+            "connect", "status", "daemon_status", "stop", "connection",
+        ]
+        assert stopped["value"] == config
+    finally:
+        _cleanup(config)

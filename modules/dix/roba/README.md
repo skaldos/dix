@@ -240,6 +240,124 @@ The connection value contains the one-time Control capability in memory. The exa
 that it is a non-empty string and never prints the value. Loom does not persist, redact, retry, or
 recover that capability.
 
+## Follow the connection-centered ROBA Loom in a Python REPL
+
+<!-- ROBA_CONNECTION_LOOM_REPL -->
+
+`dix/roba/loom` is the broader in-process entry built on the unchanged daemon Loom. Its closed
+references traverse `connection -> daemon -> connect`; only `connect` resolves the current daemon
+state to `start` or `status`/`stop`. Start and stop return new canonical connection values. No CLI,
+Control bootstrap, Context navigation, automatic history, or credential persistence is involved.
+
+Start the same clean Python REPL shown above and paste this single expression:
+
+```python
+exec(r'''
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from dix.core import CompositionComponent, ModuleComponent, create_core_component_registry
+from dix.core.composition import CompositionInstanceSpec
+from dix.modules import first_party_module_path
+
+
+def pick(references, object_id):
+    matches = [item for item in references if item["object_id"] == object_id]
+    if len(matches) != 1:
+        raise RuntimeError(f"expected one {object_id!r} reference, got {len(matches)}")
+    return matches[0]
+
+
+temporary = TemporaryDirectory(prefix="dix-roba-connect-repl-")
+root = Path(temporary.name)
+registry = create_core_component_registry()
+modules = registry.require("module", ModuleComponent)
+compositions = registry.require("composition", CompositionComponent)
+loaded = []
+composition_created = False
+start_attempted = False
+cleanup_errors = []
+seed = {
+    "daemon_id": "connect-repl",
+    "runtime_root": str(root / "runtime"),
+    "logs_root": str(root / "logs"),
+    "timeout": 5.0,
+}
+
+try:
+    for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
+        modules.load_module(first_party_module_path(module_id), module_id=module_id)
+        loaded.append(module_id)
+    instance = compositions.create_instance(
+        CompositionInstanceSpec("roba_loom", "dix/roba/loom", {}, root),
+        owner_scope_id="connect-repl",
+    )
+    composition_created = True
+    execute = instance.api.require("execute")
+
+    connection = pick(execute(seed), "connection")
+    print("entry:", connection["object_id"])
+    daemon = pick(execute(connection["value"], connection["object_id"]), "daemon")
+    print("target:", daemon["object_id"])
+    connect = pick(execute(daemon["value"], daemon["object_id"]), "connect")
+    print("resolver:", connect["object_id"])
+    stopped = execute(connect["value"], connect["object_id"])
+    print("stopped offers:", [item["object_id"] for item in stopped])
+
+    start_attempted = True
+    connection = pick(execute(pick(stopped, "start")["value"], "start"), "connection")
+    token = connection["value"]["control_token"]
+    print("capability:", connection["object_id"], type(token).__name__, bool(token))
+
+    daemon = pick(execute(connection["value"], connection["object_id"]), "daemon")
+    connect = pick(execute(daemon["value"], daemon["object_id"]), "connect")
+    running = execute(connect["value"], connect["object_id"])
+    print("running offers:", [item["object_id"] for item in running])
+    daemon_status = pick(execute(pick(running, "status")["value"], "status"), "daemon_status")
+    print("status:", daemon_status["object_id"], daemon_status["value"]["contexts"])
+
+    connection = pick(execute(pick(running, "stop")["value"], "stop"), "connection")
+    start_attempted = False
+    print("after stop:", connection["object_id"], sorted(connection["value"]))
+finally:
+    if start_attempted and composition_created:
+        try:
+            cleanup_connection = pick(execute(seed), "connection")
+            cleanup_daemon = pick(
+                execute(cleanup_connection["value"], cleanup_connection["object_id"]),
+                "daemon",
+            )
+            cleanup_connect = pick(
+                execute(cleanup_daemon["value"], cleanup_daemon["object_id"]),
+                "connect",
+            )
+            cleanup_offers = execute(
+                cleanup_connect["value"], cleanup_connect["object_id"]
+            )
+            cleanup_stops = [item for item in cleanup_offers if item["object_id"] == "stop"]
+            if cleanup_stops:
+                execute(cleanup_stops[0]["value"], cleanup_stops[0]["object_id"])
+        except Exception as error:
+            cleanup_errors.append(error)
+    if composition_created:
+        try:
+            compositions.destroy_instance("connect-repl", "roba_loom")
+        except Exception as error:
+            cleanup_errors.append(error)
+    for module_id in reversed(loaded):
+        try:
+            modules.unload_module(module_id)
+        except Exception as error:
+            cleanup_errors.append(error)
+    temporary.cleanup()
+    if cleanup_errors:
+        raise ExceptionGroup("ROBA connection Loom REPL cleanup failed", cleanup_errors)
+''')
+```
+
+The capability remains only in the selected connection value. The example prints its type and
+non-empty state, never the token itself, and uses the same public Loom interface for cleanup.
+
 ## Boundaries
 
 The administrative root socket is a capability to read Control credentials. Protect
