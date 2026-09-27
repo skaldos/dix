@@ -13,6 +13,9 @@ use = "dix/roba/loom_daemon_target"
 [compositions.routing]
 use = "dix/roba/loom_routing"
 
+[compositions.daemon_loom]
+use = "dix/roba/daemon_loom"
+
 [compositions.loom]
 use = "dix/norn/loom"
 config = { spec = "loom.toml" }

@@ -147,3 +147,213 @@ def test_roba_loom_daemon_target_rejects_missing_wrong_or_additional_marker(
         execute({**config, "target": "context"}, "daemon")
     with pytest.raises(ValueError):
         execute({**config, "target": "daemon", "context_id": "forbidden"}, "daemon")
+
+
+def _select(references: list[dict[str, object]], object_id: str) -> dict[str, object]:
+    matches = [item for item in references if item.get("object_id") == object_id]
+    assert len(matches) == 1
+    return matches[0]
+
+
+def _environment(config: dict[str, object]) -> dict[str, str]:
+    import os
+
+    return {
+        **{key: value for key, value in os.environ.items() if not key.startswith("ROBA_")},
+        "ROBA_RUNTIME_ROOT": str(config["runtime_root"]),
+        "ROBA_LOGS_ROOT": str(config["logs_root"]),
+    }
+
+
+def _cleanup(config: dict[str, object]) -> None:
+    import shutil
+
+    from roba import resolve_daemon_locator, stop_daemon
+
+    environment = _environment(config)
+    daemon_id = str(config["daemon_id"])
+    endpoint = resolve_daemon_locator(f"id:{daemon_id}", env=environment).socket
+    if endpoint.is_socket():
+        stop_daemon(
+            daemon=f"id:{daemon_id}",
+            timeout=float(config["timeout"]),
+            env=environment,
+        )
+    shutil.rmtree(Path(str(config["runtime_root"])), ignore_errors=True)
+    shutil.rmtree(Path(str(config["logs_root"])), ignore_errors=True)
+
+
+def _to_connect(execute, connection: dict[str, object]) -> dict[str, object]:
+    daemon = _select(execute(connection, "connection"), "daemon")
+    return _select(execute(daemon["value"], daemon["object_id"]), "connect")
+
+
+def test_real_roba_connection_loom_traverses_canonical_lifecycle(tmp_path: Path) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    config = _config(tmp_path, "life")
+    try:
+        base = _select(execute(config), "connection")
+        connect = _to_connect(execute, base["value"])
+        assert set(connect["value"]) == set(config) | {"target"}
+        stopped_offers = execute(connect["value"], connect["object_id"])
+        assert [item["object_id"] for item in stopped_offers] == ["start"]
+        assert stopped_offers[0]["value"] == config
+
+        started = execute(stopped_offers[0]["value"], "start")
+        capability = _select(started, "connection")
+        value = capability["value"]
+        assert isinstance(value, dict)
+        assert set(value) == set(config) | {
+            "pid", "daemon_socket", "control_socket", "control_token"
+        }
+        assert Path(str(value["daemon_socket"])).is_socket()
+        assert Path(str(value["control_socket"])).is_socket()
+        token = value["control_token"]
+        assert isinstance(token, str) and len(token) > 32
+
+        running_connect = _to_connect(execute, value)
+        assert running_connect["value"] == {**value, "target": "daemon"}
+        running_offers = execute(running_connect["value"], "connect")
+        assert [item["object_id"] for item in running_offers] == ["status", "stop"]
+        assert all(item["value"] == config for item in running_offers)
+
+        status = execute(_select(running_offers, "status")["value"], "status")
+        status_value = _select(status, "daemon_status")["value"]
+        assert isinstance(status_value, dict)
+        assert status_value["daemon_id"] == config["daemon_id"]
+        assert status_value["pid"] == value["pid"]
+
+        stopped = execute(_select(running_offers, "stop")["value"], "stop")
+        fresh_base = _select(stopped, "connection")
+        assert fresh_base["value"] == config
+        assert not ({"pid", "daemon_socket", "control_socket", "control_token"} &
+                    set(fresh_base["value"]))
+        assert [item["object_id"] for item in execute(
+            _to_connect(execute, fresh_base["value"])["value"], "connect"
+        )] == ["start"]
+        assert token not in (
+            Path(str(config["logs_root"])) / "daemons" / f"{config['daemon_id']}.log"
+        ).read_text(errors="ignore")
+    finally:
+        _cleanup(config)
+
+
+def test_connect_and_lifecycle_calls_delegate_only_configuration_to_daemon_loom(
+    tmp_path: Path,
+) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    config = _config(tmp_path, "deleg")
+    calls: list[tuple[object, object]] = []
+    delegated = instance.runtime.daemon_loom
+
+    class RecordingApi:
+        def require(self, function_id: str):
+            target = delegated.require(function_id)
+
+            def invoke(value, object_id=None):
+                calls.append((value, object_id))
+                return target(value, object_id)
+
+            return invoke
+
+    instance.runtime.daemon_loom = RecordingApi()
+    try:
+        connect = _to_connect(execute, execute(config)[0]["value"])
+        start = _select(execute(connect["value"], "connect"), "start")
+        connection = _select(execute(start["value"], "start"), "connection")
+        running = execute(_to_connect(execute, connection["value"])["value"], "connect")
+        execute(_select(running, "status")["value"], "status")
+        execute(_select(running, "stop")["value"], "stop")
+
+        assert [object_id for _value, object_id in calls] == [
+            "daemon", "start", "daemon", "status", "stop"
+        ]
+        assert all(value == config for value, _object_id in calls)
+    finally:
+        _cleanup(config)
+
+
+def test_stale_connection_loom_start_does_not_replace_external_daemon(tmp_path: Path) -> None:
+    from roba import daemon_status, start_daemon, stop_daemon
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    config = _config(tmp_path, "ss")
+    environment = _environment(config)
+    connect = _to_connect(execute, execute(config)[0]["value"])
+    start = _select(execute(connect["value"], "connect"), "start")
+    external = start_daemon(str(config["daemon_id"]), env=environment)
+    try:
+        with pytest.raises(Exception, match="start selection is stale") as captured:
+            execute(start["value"], "start")
+        assert type(captured.value).__name__ == "DaemonLoomStateError"
+        assert daemon_status(
+            daemon=f"id:{config['daemon_id']}", env=environment
+        )["pid"] == external.pid
+    finally:
+        stop_daemon(daemon=f"id:{config['daemon_id']}", env=environment)
+        _cleanup(config)
+
+
+@pytest.mark.parametrize("selected_id", ["status", "stop"])
+def test_stale_connection_loom_running_selection_has_no_second_effect(
+    tmp_path: Path,
+    selected_id: str,
+) -> None:
+    from roba import resolve_daemon_locator, stop_daemon
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    config = _config(tmp_path, f"s{selected_id}")
+    environment = _environment(config)
+    try:
+        connect = _to_connect(execute, execute(config)[0]["value"])
+        start = _select(execute(connect["value"], "connect"), "start")
+        connection = _select(execute(start["value"], "start"), "connection")
+        running_connect = _to_connect(execute, connection["value"])
+        selected = _select(execute(running_connect["value"], "connect"), selected_id)
+        stop_daemon(daemon=f"id:{config['daemon_id']}", env=environment)
+
+        with pytest.raises(Exception, match=f"{selected_id} selection is stale") as captured:
+            execute(selected["value"], selected_id)
+        assert type(captured.value).__name__ == "DaemonLoomStateError"
+        assert not resolve_daemon_locator(
+            f"id:{config['daemon_id']}", env=environment
+        ).socket.exists()
+    finally:
+        _cleanup(config)
+
+
+def test_connection_loom_preserves_ambiguous_and_unreachable_runtime_errors(
+    tmp_path: Path,
+) -> None:
+    from roba import resolve_daemon_locator
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+
+    ambiguous = _config(tmp_path / "a", "a")
+    runtime = Path(str(ambiguous["runtime_root"])) / "daemons" / str(ambiguous["daemon_id"])
+    runtime.mkdir(parents=True)
+    connect = _to_connect(execute, execute(ambiguous)[0]["value"])
+    with pytest.raises(Exception, match="runtime exists without daemon endpoint") as captured:
+        execute(connect["value"], "connect")
+    assert type(captured.value).__name__ == "DaemonLoomStateError"
+    _cleanup(ambiguous)
+
+    unreachable = _config(tmp_path / "u", "u")
+    endpoint = resolve_daemon_locator(
+        f"id:{unreachable['daemon_id']}", env=_environment(unreachable)
+    ).socket
+    endpoint.parent.mkdir(parents=True)
+    endpoint.touch()
+    connect = _to_connect(execute, execute(unreachable)[0]["value"])
+    try:
+        with pytest.raises(Exception, match="request failed") as captured:
+            execute(connect["value"], "connect")
+        assert type(captured.value).__name__ == "CoreRuntimeError"
+        assert "request failed" in str(captured.value)
+    finally:
+        _cleanup(unreachable)
