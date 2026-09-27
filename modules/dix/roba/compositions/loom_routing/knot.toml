@@ -1,0 +1,6 @@
+[knot]
+id = "roba_loom_routing"
+
+[fields.daemon]
+strand = "daemon"
+handler = "handle_daemon"

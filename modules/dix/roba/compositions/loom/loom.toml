@@ -1,0 +1,29 @@
+[loom]
+id = "roba_connection"
+
+[[entry]]
+target = "connection"
+value = true
+
+[objects.connection]
+description = "Use the current sparse ROBA connection."
+strand = "connection"
+knot = "routing"
+field = "daemon"
+
+[[objects.connection.offers]]
+target = "daemon"
+value = true
+
+[objects.daemon]
+description = "Use the ROBA daemon reachable from this connection."
+strand = "daemon_target"
+
+[[objects.daemon.offers]]
+target = "connect"
+value = true
+
+[objects.connect]
+description = "Resolve the currently reachable ROBA daemon operations."
+strand = "daemon_target"
+offers = []

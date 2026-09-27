@@ -1,0 +1,8 @@
+[composition]
+id = "loom_daemon_target"
+
+[compositions.connection]
+use = "dix/roba/loom_connection"
+
+[functions.execute]
+description = "Materialize one exact daemon target while preserving its ROBA connection."

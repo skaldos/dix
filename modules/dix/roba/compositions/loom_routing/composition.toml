@@ -1,0 +1,18 @@
+[composition]
+id = "loom_routing"
+
+[compositions.daemon]
+use = "dix/roba/loom_connection"
+
+[compositions.target]
+use = "dix/roba/loom_daemon_target"
+
+[compositions.knot]
+use = "dix/norn/knot"
+config = { model = "knot.toml" }
+
+[functions.execute]
+description = "Route exact ROBA connection values through owner-local handlers."
+
+[functions.handle_daemon]
+description = "Add the local daemon target marker without reducing the connection."
