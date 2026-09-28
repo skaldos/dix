@@ -10,8 +10,20 @@ use = "dix/roba/loom_connection"
 [compositions.daemon_target]
 use = "dix/roba/loom_daemon_target"
 
+[compositions.control_target]
+use = "dix/roba/loom_control_target"
+
+[compositions.context_target]
+use = "dix/roba/loom_context_target"
+
+[compositions.target]
+use = "dix/roba/loom_target"
+
 [compositions.routing]
 use = "dix/roba/loom_routing"
+
+[compositions.object_reference]
+use = "dix/norn/object_reference"
 
 [compositions.daemon_loom]
 use = "dix/roba/daemon_loom"

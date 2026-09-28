@@ -4,3 +4,7 @@ id = "roba_loom_routing"
 [fields.daemon]
 strand = "daemon"
 handler = "handle_daemon"
+
+[fields.control]
+strand = "control"
+handler = "handle_control"

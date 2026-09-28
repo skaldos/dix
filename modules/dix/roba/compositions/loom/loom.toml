@@ -23,7 +23,20 @@ strand = "daemon_target"
 target = "connect"
 value = true
 
+[objects.control]
+description = "Use the ROBA Control authority carried by this connection."
+strand = "control_target"
+
+[[objects.control.offers]]
+target = "connect"
+value = true
+
 [objects.connect]
-description = "Resolve the currently reachable ROBA daemon operations."
-strand = "daemon_target"
+description = "Resolve the currently reachable ROBA target."
+strand = "target"
+offers = []
+
+[objects.context]
+description = "Use one live ROBA context."
+strand = "context_target"
 offers = []

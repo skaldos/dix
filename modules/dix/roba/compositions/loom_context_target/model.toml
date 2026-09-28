@@ -1,0 +1,43 @@
+name = "RobaLoomContextTarget"
+
+[fields.daemon_id]
+type = "string"
+
+[fields.runtime_root]
+type = "string"
+
+[fields.logs_root]
+type = "string"
+
+[fields.timeout]
+type = "number"
+
+[fields.pid]
+type = "integer"
+
+[fields.daemon_socket]
+type = "string"
+
+[fields.control_socket]
+type = "string"
+
+[fields.control_token]
+type = "string"
+
+[fields.target]
+type = "string"
+
+[fields.context_id]
+type = "string"
+
+[fields.context_name]
+type = "string"
+
+[fields.context_locator]
+type = "string"
+
+[fields.context_created_at]
+type = "string"
+
+[fields.context_updated_at]
+type = "string"

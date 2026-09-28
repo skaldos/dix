@@ -24,17 +24,26 @@ class Runtime:
         context: object,
         config: Mapping[str, object],
         connection: Api,
+        context_target: Api,
+        control_target: Api,
         daemon_config: Api,
         daemon_loom: Api,
         daemon_target: Api,
         loom: Api,
+        object_reference: Api,
         routing: Api,
+        target: Api,
     ) -> None:
         self.connection = connection
+        self.context_target = context_target
+        self.control_target = control_target
         self.daemon_config = daemon_config
         self.daemon_loom = daemon_loom
         self.daemon_target = daemon_target
         self.loom = loom
+        self.object_reference = object_reference
+        self.routing = routing
+        self.target = target
 
     def execute(
         self,
@@ -44,9 +53,34 @@ class Runtime:
         if object_id is None:
             config = self._config(value)
             return self._loom(config)
+        if object_id == "connection":
+            connection = self.connection.require("execute")(value)
+            if not isinstance(connection, dict):
+                raise TypeError("ROBA connection must return a dictionary")
+            references = self._loom(connection, object_id)
+            if "control_token" in connection:
+                routed = self.routing.require("execute")({"control": connection})
+                if not isinstance(routed, Mapping) or set(routed) != {"control"}:
+                    raise RobaLoomDelegationError(
+                        "ROBA Loom routing must return exactly one control target"
+                    )
+                references.append(
+                    self._reference(
+                        "control",
+                        "Use the ROBA Control authority carried by this connection.",
+                        routed["control"],
+                    )
+                )
+            return references
         if object_id == "connect":
-            config = self._target_config(value)
-            return self._delegated(config, "daemon")
+            target = self._target(value)
+            if target["target"] == "daemon":
+                config = self._target_config(target)
+                return self._delegated(config, "daemon")
+            raise RobaLoomDelegationError("ROBA Control discovery is not available")
+        if object_id == "context":
+            self.context_target.require("execute")(value)
+            return []
         if object_id in {"start", "status", "stop"}:
             config = self._config(value)
             references = self._delegated(config, object_id)
@@ -68,6 +102,12 @@ class Runtime:
             raise TypeError("ROBA daemon target must return a mapping")
         return self._config({field: target[field] for field in _CONFIG_FIELDS})
 
+    def _target(self, value: object) -> dict[str, object]:
+        result = self.target.require("execute")(value)
+        if not isinstance(result, dict):
+            raise TypeError("ROBA target must return a dictionary")
+        return result
+
     def _config(self, value: object) -> dict[str, object]:
         result = self.daemon_config.require("execute")(value)
         if not isinstance(result, dict):
@@ -79,6 +119,29 @@ class Runtime:
 
     def _delegated(self, value: object, object_id: str) -> list[dict[str, object]]:
         return _references(self.daemon_loom.require("execute")(value, object_id))
+
+    def _reference(
+        self,
+        object_id: str,
+        description: str,
+        value: object,
+    ) -> dict[str, object]:
+        result = self.object_reference.require("execute")(
+            {
+                "object_id": object_id,
+                "description": description,
+                "value": value,
+            }
+        )
+        if not isinstance(result, dict) or set(result) != {
+            "object_id",
+            "description",
+            "value",
+        }:
+            raise RobaLoomDelegationError(
+                "ROBA Loom object reference must be a closed mapping"
+            )
+        return result
 
 
 def _references(value: object) -> list[dict[str, object]]:

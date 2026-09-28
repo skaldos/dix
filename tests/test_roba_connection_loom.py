@@ -41,6 +41,18 @@ def _capability(tmp_path: Path) -> dict[str, object]:
     }
 
 
+def _context_target(tmp_path: Path) -> dict[str, object]:
+    return {
+        **_capability(tmp_path),
+        "target": "context",
+        "context_id": "alpha",
+        "context_name": "Alpha",
+        "context_locator": f"unix:{tmp_path / 'contexts' / 'alpha.sock'}",
+        "context_created_at": "2026-09-28T00:00:00Z",
+        "context_updated_at": "2026-09-28T00:00:01Z",
+    }
+
+
 def _assert_reference(reference: dict[str, object], object_id: str) -> None:
     assert tuple(reference) == ("object_id", "description", "value")
     assert reference["object_id"] == object_id
@@ -98,16 +110,80 @@ def test_roba_loom_structurally_preserves_capability_connection_until_connect(
     execute = instance.api.require("execute")
     capability = _capability(tmp_path)
 
-    daemon = execute(capability, "connection")
-    assert len(daemon) == 1
-    _assert_reference(daemon[0], "daemon")
-    assert daemon[0]["value"] == {**capability, "target": "daemon"}
+    targets = execute(capability, "connection")
+    assert [item["object_id"] for item in targets] == ["daemon", "control"]
+    daemon, control = targets
+    _assert_reference(daemon, "daemon")
+    _assert_reference(control, "control")
+    assert daemon["value"] == {**capability, "target": "daemon"}
+    assert control["value"] == {**capability, "target": "control"}
 
-    connect = execute(daemon[0]["value"], "daemon")
+    connect = execute(daemon["value"], "daemon")
     assert len(connect) == 1
     _assert_reference(connect[0], "connect")
     assert connect[0]["value"] == {**capability, "target": "daemon"}
+
+    control_connect = execute(control["value"], control["object_id"])
+    assert len(control_connect) == 1
+    _assert_reference(control_connect[0], "connect")
+    assert control_connect[0]["value"] == {**capability, "target": "control"}
     assert not Path(str(capability["runtime_root"])).exists()
+
+
+def test_roba_loom_basic_connection_cannot_force_control_target(tmp_path: Path) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    config = _config(tmp_path)
+
+    assert [item["object_id"] for item in execute(config, "connection")] == ["daemon"]
+    with pytest.raises(Exception, match="capability connection"):
+        execute({**config, "target": "control"}, "control")
+    with pytest.raises(Exception, match="capability connection"):
+        execute({**config, "target": "control"}, "connect")
+    assert not Path(str(config["runtime_root"])).exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda value: {key: item for key, item in value.items() if key != "control_token"},
+        lambda value: {**value, "control_token": ""},
+        lambda value: {**value, "control_socket": "relative.sock"},
+        lambda value: {**value, "target": "daemon"},
+        lambda value: {**value, "extra": True},
+    ],
+)
+def test_roba_loom_control_target_rejects_non_exact_values_before_effect(
+    tmp_path: Path,
+    change,
+) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    capability = _capability(tmp_path)
+    target = {**capability, "target": "control"}
+
+    with pytest.raises(ValueError):
+        instance.api.require("execute")(change(target), "control")
+
+    assert not Path(str(capability["runtime_root"])).exists()
+
+
+def test_roba_loom_context_target_is_exact_normalized_and_terminal(tmp_path: Path) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    target = _context_target(tmp_path)
+
+    assert execute(target, "context") == []
+    assert not Path(str(target["runtime_root"])).exists()
+
+    for invalid in (
+        {key: item for key, item in target.items() if key != "context_name"},
+        {**target, "context_id": ""},
+        {**target, "context_locator": "id:alpha"},
+        {**target, "target": "control"},
+        {**target, "extra": True},
+    ):
+        with pytest.raises(ValueError):
+            execute(invalid, "context")
 
 
 @pytest.mark.parametrize(
