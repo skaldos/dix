@@ -16,6 +16,9 @@ use = "dix/roba/loom_control_target"
 [compositions.context_target]
 use = "dix/roba/loom_context_target"
 
+[compositions.control_discovery]
+use = "dix/roba/loom_control_discovery"
+
 [compositions.target]
 use = "dix/roba/loom_target"
 

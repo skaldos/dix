@@ -25,6 +25,7 @@ class Runtime:
         config: Mapping[str, object],
         connection: Api,
         context_target: Api,
+        control_discovery: Api,
         control_target: Api,
         daemon_config: Api,
         daemon_loom: Api,
@@ -36,6 +37,7 @@ class Runtime:
     ) -> None:
         self.connection = connection
         self.context_target = context_target
+        self.control_discovery = control_discovery
         self.control_target = control_target
         self.daemon_config = daemon_config
         self.daemon_loom = daemon_loom
@@ -77,7 +79,7 @@ class Runtime:
             if target["target"] == "daemon":
                 config = self._target_config(target)
                 return self._delegated(config, "daemon")
-            raise RobaLoomDelegationError("ROBA Control discovery is not available")
+            return _references(self.control_discovery.require("execute")(target))
         if object_id == "context":
             self.context_target.require("execute")(value)
             return []

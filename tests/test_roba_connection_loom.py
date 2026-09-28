@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -283,6 +284,21 @@ def _to_connect(execute, connection: dict[str, object]) -> dict[str, object]:
     return _select(execute(daemon["value"], daemon["object_id"]), "connect")
 
 
+def _start_capability(execute, config: dict[str, object]) -> dict[str, object]:
+    connection = _select(execute(config), "connection")
+    connect = _to_connect(execute, connection["value"])
+    stopped = execute(connect["value"], connect["object_id"])
+    started = execute(_select(stopped, "start")["value"], "start")
+    value = _select(started, "connection")["value"]
+    assert isinstance(value, dict)
+    return value
+
+
+def _control_connect(execute, connection: dict[str, object]) -> dict[str, object]:
+    control = _select(execute(connection, "connection"), "control")
+    return _select(execute(control["value"], control["object_id"]), "connect")
+
+
 def test_real_roba_connection_loom_traverses_canonical_lifecycle(tmp_path: Path) -> None:
     _modules, _compositions, instance = _graph(tmp_path)
     execute = instance.api.require("execute")
@@ -330,6 +346,195 @@ def test_real_roba_connection_loom_traverses_canonical_lifecycle(tmp_path: Path)
         assert token not in (
             Path(str(config["logs_root"])) / "daemons" / f"{config['daemon_id']}.log"
         ).read_text(errors="ignore")
+    finally:
+        _cleanup(config)
+
+
+def test_control_discovery_projects_sorted_closed_context_references(
+    tmp_path: Path,
+) -> None:
+    _modules, compositions, _instance = _graph(tmp_path)
+    discovery = compositions.create_instance(
+        CompositionInstanceSpec(
+            "control_discovery",
+            "dix/roba/loom_control_discovery",
+            {},
+            tmp_path,
+        ),
+        owner_scope_id="discovery",
+    )
+    target = {**_capability(tmp_path), "target": "control"}
+    metadata = [
+        {
+            "id": "zeta",
+            "name": "Zeta",
+            "socket": str(tmp_path / "contexts" / "zeta.sock"),
+            "created_at": "2026-09-28T00:00:02Z",
+            "updated_at": "2026-09-28T00:00:03Z",
+            "future": "must-not-leak",
+        },
+        {
+            "id": "alpha",
+            "name": "Alpha",
+            "socket": str(tmp_path / "contexts" / "alpha.sock"),
+            "created_at": "2026-09-28T00:00:00Z",
+            "updated_at": "2026-09-28T00:00:01Z",
+        },
+    ]
+    counts = {"context": 0, "reference": 0}
+
+    class RecordingApi:
+        def __init__(self, api, name: str) -> None:
+            self.api = api
+            self.name = name
+
+        def require(self, function_id: str):
+            selected = self.api.require(function_id)
+
+            def recorded(value):
+                counts[self.name] += 1
+                return selected(value)
+
+            return recorded
+
+    discovery.runtime._contexts = lambda _target: metadata
+    discovery.runtime.context_target = RecordingApi(
+        discovery.runtime.context_target,
+        "context",
+    )
+    discovery.runtime.object_reference = RecordingApi(
+        discovery.runtime.object_reference,
+        "reference",
+    )
+
+    references = discovery.api.require("execute")(target)
+
+    assert [item["object_id"] for item in references] == ["context", "context"]
+    assert [item["value"]["context_id"] for item in references] == ["alpha", "zeta"]
+    assert counts == {"context": 2, "reference": 2}
+    expected_fields = set(_capability(tmp_path)) | {
+        "target",
+        "context_id",
+        "context_name",
+        "context_locator",
+        "context_created_at",
+        "context_updated_at",
+    }
+    for reference in references:
+        _assert_reference(reference, "context")
+        value = reference["value"]
+        assert isinstance(value, dict)
+        assert set(value) == expected_fields
+        assert value["target"] == "context"
+        assert str(value["context_locator"]).startswith("unix:/")
+        assert str(value["context_id"]) in str(reference["description"])
+        assert "future" not in value
+
+
+@pytest.mark.parametrize("missing", ["id", "name", "socket", "created_at", "updated_at"])
+def test_control_discovery_rejects_incomplete_native_metadata(
+    tmp_path: Path,
+    missing: str,
+) -> None:
+    _modules, compositions, _instance = _graph(tmp_path)
+    discovery = compositions.create_instance(
+        CompositionInstanceSpec(
+            f"control_discovery_{missing}",
+            "dix/roba/loom_control_discovery",
+            {},
+            tmp_path,
+        ),
+        owner_scope_id="invalid-discovery",
+    )
+    metadata = {
+        "id": "alpha",
+        "name": "Alpha",
+        "socket": str(tmp_path / "contexts" / "alpha.sock"),
+        "created_at": "2026-09-28T00:00:00Z",
+        "updated_at": "2026-09-28T00:00:01Z",
+    }
+    del metadata[missing]
+    discovery.runtime._contexts = lambda _target: [metadata]
+
+    with pytest.raises(ValueError, match=missing):
+        discovery.api.require("execute")({**_capability(tmp_path), "target": "control"})
+
+
+def test_real_control_discovery_handles_empty_and_multiple_contexts(tmp_path: Path) -> None:
+    from tempfile import TemporaryDirectory
+
+    from roba import RobaClient
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    with TemporaryDirectory(prefix="dix-control-") as raw:
+        config = _config(Path(raw), "contexts")
+        try:
+            capability = _start_capability(execute, config)
+            connect = _control_connect(execute, capability)
+            assert execute(connect["value"], connect["object_id"]) == []
+
+            environment = _environment(config)
+            control = RobaClient(env=environment, timeout=float(config["timeout"])).control(
+                locator=f"unix:{capability['control_socket']}",
+                token=str(capability["control_token"]),
+            )
+            control.context_create(context_id="zeta", name="Zeta")
+            control.context_create(context_id="alpha", name="Alpha")
+
+            references = execute(connect["value"], connect["object_id"])
+            assert [item["object_id"] for item in references] == ["context", "context"]
+            assert [item["value"]["context_id"] for item in references] == ["alpha", "zeta"]
+            for reference in references:
+                _assert_reference(reference, "context")
+                value = reference["value"]
+                assert isinstance(value, dict)
+                assert hashlib.sha256(str(value["control_token"]).encode()).digest() == (
+                    hashlib.sha256(str(capability["control_token"]).encode()).digest()
+                )
+                assert Path(str(value["context_locator"])[len("unix:"):]).is_socket()
+                assert not {
+                    "owner_token",
+                    "state",
+                    "instances",
+                    "tokens",
+                    "sockets",
+                    "access",
+                } & set(value)
+            assert execute(references[0]["value"], references[0]["object_id"]) == []
+        finally:
+            _cleanup(config)
+
+
+def test_control_discovery_does_not_hide_invalid_unreachable_or_stale_authority(
+    tmp_path: Path,
+) -> None:
+    from roba import TransportError
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    config = _config(tmp_path, "authority")
+    try:
+        first = _start_capability(execute, config)
+        target = _control_connect(execute, first)["value"]
+
+        with pytest.raises(TransportError):
+            execute({**target, "control_token": "invalid-control-token"}, "connect")
+        with pytest.raises(TransportError):
+            execute(
+                {**target, "control_socket": str(tmp_path / "absent-control.sock")},
+                "connect",
+            )
+
+        running = execute(_to_connect(execute, first)["value"], "connect")
+        execute(_select(running, "stop")["value"], "stop")
+        second = _start_capability(execute, config)
+        assert hashlib.sha256(str(second["control_token"]).encode()).digest() != (
+            hashlib.sha256(str(first["control_token"]).encode()).digest()
+        )
+
+        with pytest.raises(TransportError):
+            execute(target, "connect")
     finally:
         _cleanup(config)
 
