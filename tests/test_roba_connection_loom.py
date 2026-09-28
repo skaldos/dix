@@ -72,6 +72,25 @@ def test_roba_loom_structurally_preserves_basic_connection_until_connect(tmp_pat
     assert not Path(str(config["logs_root"])).exists()
 
 
+def test_roba_loom_accepts_closed_reference_keys_in_any_order(tmp_path: Path) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    config = _config(tmp_path)
+    reference = {
+        "value": config,
+        "description": "Reordered closed reference",
+        "object_id": "connection",
+    }
+
+    class ReorderedLoom:
+        def require(self, function_id: str):
+            assert function_id == "execute"
+            return lambda _value, _object_id=None: [reference]
+
+    instance.runtime.loom = ReorderedLoom()
+
+    assert instance.api.require("execute")(config) == [reference]
+
+
 def test_roba_loom_structurally_preserves_capability_connection_until_connect(
     tmp_path: Path,
 ) -> None:

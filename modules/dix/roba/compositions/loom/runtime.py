@@ -84,7 +84,7 @@ class Runtime:
 def _references(value: object) -> list[dict[str, object]]:
     if not isinstance(value, list) or any(
         not isinstance(item, dict)
-        or tuple(item) != ("object_id", "description", "value")
+        or set(item) != {"object_id", "description", "value"}
         for item in value
     ):
         raise RobaLoomDelegationError(
