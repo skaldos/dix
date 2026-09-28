@@ -93,8 +93,12 @@ def test_bilingual_connection_loom_repl_is_identical_and_runs_without_secret_out
     assert "resolver: connect" in completed.stdout
     assert "stopped offers: ['start']" in completed.stdout
     assert "capability: connection str True" in completed.stdout
+    assert "targets: ['daemon', 'control']" in completed.stdout
+    assert "context refs: ['context', 'context']" in completed.stdout
+    assert "contexts: ['alpha', 'zeta']" in completed.stdout
+    assert "terminal: []" in completed.stdout
     assert "running offers: ['status', 'stop']" in completed.stdout
-    assert "status: daemon_status 0" in completed.stdout
+    assert "status: daemon_status 2" in completed.stdout
     assert "after stop: connection ['daemon_id', 'logs_root', 'runtime_root', 'timeout']" in completed.stdout
     assert "roba-control1" not in completed.stdout
     assert "roba-control1" not in completed.stderr

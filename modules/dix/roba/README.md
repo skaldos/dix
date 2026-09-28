@@ -244,10 +244,13 @@ recover that capability.
 
 <!-- ROBA_CONNECTION_LOOM_REPL -->
 
-`dix/roba/loom` is the broader in-process entry built on the unchanged daemon Loom. Its closed
-references traverse `connection -> daemon -> connect`; only `connect` resolves the current daemon
-state to `start` or `status`/`stop`. Start and stop return new canonical connection values. No CLI,
-Control bootstrap, Context navigation, automatic history, or credential persistence is involved.
+`dix/roba/loom` is the broader in-process entry built on the unchanged daemon Loom. A basic
+connection offers only `daemon`; a running capability connection offers `daemon` and `control`.
+Following `control -> connect` discovers the currently visible Contexts and returns one closed
+`context` reference per Context, sorted by `context_id`. The native Control API below is used only
+to create two fixtures. Discovery, selection, terminal reuse, lifecycle cleanup, and every printed
+result go through the public Loom `execute` function. Capability values remain in memory and are
+never printed.
 
 Start the same clean Python REPL shown above and paste this single expression:
 
@@ -256,6 +259,7 @@ exec(r'''
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from roba import RobaClient
 from dix.core import CompositionComponent, ModuleComponent, create_core_component_registry
 from dix.core.composition import CompositionInstanceSpec
 from dix.modules import first_party_module_path
@@ -309,7 +313,32 @@ try:
     token = connection["value"]["control_token"]
     print("capability:", connection["object_id"], type(token).__name__, bool(token))
 
-    daemon = pick(execute(connection["value"], connection["object_id"]), "daemon")
+    targets = execute(connection["value"], connection["object_id"])
+    print("targets:", [item["object_id"] for item in targets])
+
+    environment = {
+        "ROBA_RUNTIME_ROOT": seed["runtime_root"],
+        "ROBA_LOGS_ROOT": seed["logs_root"],
+    }
+    control_api = RobaClient(env=environment, timeout=seed["timeout"]).control(
+        locator=f"unix:{connection['value']['control_socket']}",
+        token=token,
+    )
+    control_api.context_create(context_id="zeta", name="Zeta")
+    control_api.context_create(context_id="alpha", name="Alpha")
+
+    control = pick(targets, "control")
+    control_connect = pick(
+        execute(control["value"], control["object_id"]),
+        "connect",
+    )
+    contexts = execute(control_connect["value"], control_connect["object_id"])
+    print("context refs:", [item["object_id"] for item in contexts])
+    print("contexts:", [item["value"]["context_id"] for item in contexts])
+    selected = contexts[0]
+    print("terminal:", execute(selected["value"], selected["object_id"]))
+
+    daemon = pick(targets, "daemon")
     connect = pick(execute(daemon["value"], daemon["object_id"]), "connect")
     running = execute(connect["value"], connect["object_id"])
     print("running offers:", [item["object_id"] for item in running])
@@ -355,8 +384,11 @@ finally:
 ''')
 ```
 
-The capability remains only in the selected connection value. The example prints its type and
-non-empty state, never the token itself, and uses the same public Loom interface for cleanup.
+The two native `context_create` calls are fixture setup, not exposed Loom operations. Loom projects
+only public Context metadata into exact Context target values. No owner token, Context state,
+instance inventory, token inventory, or socket inventory is exposed. `context` is terminal in this
+slice. Invalid, unreachable, or stale Control authority raises the provider error instead of being
+reported as an empty Context inventory.
 
 ## Boundaries
 

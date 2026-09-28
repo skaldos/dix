@@ -252,11 +252,13 @@ wiederholt oder rekonstruiert diese Capability nicht.
 
 <!-- ROBA_CONNECTION_LOOM_REPL -->
 
-`dix/roba/loom` ist der breitere In-Process-Einstieg auf dem unveraenderten Daemon-Loom. Seine
-geschlossenen References durchlaufen `connection -> daemon -> connect`; erst `connect` loest den
-aktuellen Daemonzustand zu `start` oder `status`/`stop` auf. Start und Stop liefern neue kanonische
-Connection-Werte. Keine CLI, kein Control-Bootstrap, keine Context-Navigation, automatische History
-oder Credential-Persistenz ist beteiligt.
+`dix/roba/loom` ist der breitere In-Process-Einstieg auf dem unveraenderten Daemon-Loom. Eine
+Basis-Connection bietet nur `daemon`; eine laufende Capability-Connection bietet `daemon` und
+`control`. Der Weg `control -> connect` entdeckt die aktuell sichtbaren Contexts und liefert pro
+Context eine geschlossene `context`-Reference, sortiert nach `context_id`. Die native Control-API
+wird unten nur zum Erzeugen zweier Testobjekte verwendet. Discovery, Auswahl, terminaler
+Wiederaufruf, Lifecycle-Cleanup und alle ausgegebenen Resultate laufen ueber die oeffentliche
+Loom-Funktion `execute`. Capability-Werte bleiben im Speicher und werden nie ausgegeben.
 
 Dieselbe oben gezeigte saubere Python-REPL starten und diesen einzelnen Ausdruck einfuegen:
 
@@ -265,6 +267,7 @@ exec(r'''
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from roba import RobaClient
 from dix.core import CompositionComponent, ModuleComponent, create_core_component_registry
 from dix.core.composition import CompositionInstanceSpec
 from dix.modules import first_party_module_path
@@ -318,7 +321,32 @@ try:
     token = connection["value"]["control_token"]
     print("capability:", connection["object_id"], type(token).__name__, bool(token))
 
-    daemon = pick(execute(connection["value"], connection["object_id"]), "daemon")
+    targets = execute(connection["value"], connection["object_id"])
+    print("targets:", [item["object_id"] for item in targets])
+
+    environment = {
+        "ROBA_RUNTIME_ROOT": seed["runtime_root"],
+        "ROBA_LOGS_ROOT": seed["logs_root"],
+    }
+    control_api = RobaClient(env=environment, timeout=seed["timeout"]).control(
+        locator=f"unix:{connection['value']['control_socket']}",
+        token=token,
+    )
+    control_api.context_create(context_id="zeta", name="Zeta")
+    control_api.context_create(context_id="alpha", name="Alpha")
+
+    control = pick(targets, "control")
+    control_connect = pick(
+        execute(control["value"], control["object_id"]),
+        "connect",
+    )
+    contexts = execute(control_connect["value"], control_connect["object_id"])
+    print("context refs:", [item["object_id"] for item in contexts])
+    print("contexts:", [item["value"]["context_id"] for item in contexts])
+    selected = contexts[0]
+    print("terminal:", execute(selected["value"], selected["object_id"]))
+
+    daemon = pick(targets, "daemon")
     connect = pick(execute(daemon["value"], daemon["object_id"]), "connect")
     running = execute(connect["value"], connect["object_id"])
     print("running offers:", [item["object_id"] for item in running])
@@ -364,9 +392,11 @@ finally:
 ''')
 ```
 
-Die Capability bleibt nur im ausgewaehlten Connection-Wert. Das Beispiel gibt Typ und
-Nichtleere aus, niemals den Token selbst, und nutzt fuer das Cleanup dasselbe oeffentliche
-Loom-Interface.
+Die beiden nativen `context_create`-Aufrufe dienen nur dem Testaufbau und sind keine exponierten
+Loom-Operationen. Loom projiziert ausschliesslich oeffentliche Context-Metadaten in exakte
+Context-Zielwerte. Weder Owner-Token noch Context-State, Instanz-, Token- oder Socket-Inventar
+werden exponiert. `context` ist in diesem Slice terminal. Ungueltige, nicht erreichbare oder stale
+Control-Authority erzeugt den Providerfehler, statt als leerer Context-Bestand zu erscheinen.
 
 ## Grenzen
 

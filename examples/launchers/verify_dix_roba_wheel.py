@@ -144,9 +144,44 @@ def main() -> int:
                     start_ref["value"], start_ref["object_id"]
                 )[0]
                 assert isinstance(connection_ref["value"]["control_token"], str)
-                daemon_ref = connection_execute(
+                targets = connection_execute(
                     connection_ref["value"], connection_ref["object_id"]
+                )
+                assert [item["object_id"] for item in targets] == ["daemon", "control"]
+                capability = connection_ref["value"]
+                control = roba.RobaClient(
+                    env={
+                        "ROBA_RUNTIME_ROOT": loom_config["runtime_root"],
+                        "ROBA_LOGS_ROOT": loom_config["logs_root"],
+                    },
+                    timeout=loom_config["timeout"],
+                ).control(
+                    locator=f"unix:{capability['control_socket']}",
+                    token=capability["control_token"],
+                )
+                control.context_create(context_id="zeta", name="Zeta")
+                control.context_create(context_id="alpha", name="Alpha")
+                control_ref = next(
+                    item for item in targets if item["object_id"] == "control"
+                )
+                control_connect = connection_execute(
+                    control_ref["value"], control_ref["object_id"]
                 )[0]
+                context_refs = connection_execute(
+                    control_connect["value"], control_connect["object_id"]
+                )
+                assert [item["object_id"] for item in context_refs] == [
+                    "context", "context",
+                ]
+                assert [item["value"]["context_id"] for item in context_refs] == [
+                    "alpha", "zeta",
+                ]
+                assert connection_execute(
+                    context_refs[0]["value"], context_refs[0]["object_id"]
+                ) == []
+                daemon_ref = next(
+                    item for item in targets if item["object_id"] == "daemon"
+                )
                 connect_ref = connection_execute(
                     daemon_ref["value"], daemon_ref["object_id"]
                 )[0]

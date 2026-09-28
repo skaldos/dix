@@ -695,3 +695,55 @@ def test_domain_blind_consumer_uses_only_closed_reference_contract(tmp_path: Pat
         assert stopped["value"] == config
     finally:
         _cleanup(config)
+
+
+def _reference_only_control_consumer(
+    execute,
+    capability: dict[str, object],
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    def closed(references: list[dict[str, object]]) -> list[dict[str, object]]:
+        assert all(tuple(item) == ("object_id", "description", "value") for item in references)
+        return references
+
+    targets = closed(execute(capability, "connection"))
+    control = _select(targets, "control")
+    connect = _select(
+        closed(execute(control["value"], control["object_id"])),
+        "connect",
+    )
+    contexts = closed(execute(connect["value"], connect["object_id"]))
+    assert [item["object_id"] for item in contexts] == ["context", "context"]
+    terminal = closed(execute(contexts[0]["value"], contexts[0]["object_id"]))
+    return contexts, terminal
+
+
+def test_reference_only_consumer_follows_multiple_control_results(tmp_path: Path) -> None:
+    from tempfile import TemporaryDirectory
+
+    from roba import RobaClient
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    with TemporaryDirectory(prefix="dix-blind-") as raw:
+        config = _config(Path(raw), "blind-contexts")
+        try:
+            capability = _start_capability(execute, config)
+            control = RobaClient(
+                env=_environment(config),
+                timeout=float(config["timeout"]),
+            ).control(
+                locator=f"unix:{capability['control_socket']}",
+                token=str(capability["control_token"]),
+            )
+            control.context_create(context_id="zeta", name="Zeta")
+            control.context_create(context_id="alpha", name="Alpha")
+
+            references, terminal = _reference_only_control_consumer(execute, capability)
+
+            assert [item["value"]["context_id"] for item in references] == [
+                "alpha",
+                "zeta",
+            ]
+            assert terminal == []
+        finally:
+            _cleanup(config)
