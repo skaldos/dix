@@ -2,7 +2,7 @@
 id = "socket"
 
 [compositions.operations]
-use = "dix/roba/socket_operations"
+use = "dix/roba/socket"
 
 [functions.create]
 description = "Native ROBA socket create through explicit Context access."

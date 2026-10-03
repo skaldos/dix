@@ -2,7 +2,7 @@
 id = "token"
 
 [compositions.operations]
-use = "dix/roba/token_operations"
+use = "dix/roba/token"
 
 [functions.create]
 description = "Native ROBA token create through explicit Context access."

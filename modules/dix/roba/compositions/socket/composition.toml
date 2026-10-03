@@ -4,6 +4,30 @@ id = "socket"
 [compositions.context_access]
 use = "dix/roba/context_access"
 
+[compositions.create_request]
+use = "dix/norn/strand"
+config = { spec = "requests/create/strand.toml" }
+
+[compositions.list_request]
+use = "dix/norn/strand"
+config = { spec = "requests/list/strand.toml" }
+
+[compositions.info_request]
+use = "dix/norn/strand"
+config = { spec = "requests/info/strand.toml" }
+
+[compositions.access_request]
+use = "dix/norn/strand"
+config = { spec = "requests/access/strand.toml" }
+
+[compositions.delete_request]
+use = "dix/norn/strand"
+config = { spec = "requests/delete/strand.toml" }
+
+[compositions.knot]
+use = "dix/norn/knot"
+config = { model = "operations.knot.toml" }
+
 [functions.create]
 description = "Create one native ROBA socket with explicit capabilities."
 
@@ -18,3 +42,21 @@ description = "Replace the complete native socket ACL."
 
 [functions.delete]
 description = "Delete one native socket."
+
+[functions.execute]
+description = "Execute explicitly known requests through owner-local Norn handlers."
+
+[functions.handle_create]
+description = "Validate and handle one socket create request."
+
+[functions.handle_list]
+description = "Validate and handle one socket list request."
+
+[functions.handle_info]
+description = "Validate and handle one socket info request."
+
+[functions.handle_access]
+description = "Validate and handle one socket access request."
+
+[functions.handle_delete]
+description = "Validate and handle one socket delete request."

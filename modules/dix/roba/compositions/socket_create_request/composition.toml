@@ -1,9 +1,0 @@
-[composition]
-id = "socket_create_request"
-
-[compositions.strand]
-use = "dix/norn/strand"
-config = { spec = "strand.toml" }
-
-[functions.execute]
-description = "Validate a socket create request through Norn."

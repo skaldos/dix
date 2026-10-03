@@ -16,11 +16,88 @@ class AccessApi(Protocol):
 class Runtime:
     """Expose native ROBA token management without a separate credential store."""
 
-    def __init__(self, *, context: CompositionRuntimeContext,
-                 config: Mapping[str, object], context_access: AccessApi) -> None:
+    def __init__(
+        self,
+        *,
+        context: CompositionRuntimeContext,
+        config: Mapping[str, object],
+        context_access: AccessApi,
+        create_request: AccessApi,
+        list_request: AccessApi,
+        info_request: AccessApi,
+        access_request: AccessApi,
+        delete_request: AccessApi,
+        knot: AccessApi,
+    ) -> None:
         self.context = context
         self.config = config
         self.context_access = context_access
+        self.create_request = create_request
+        self.list_request = list_request
+        self.info_request = info_request
+        self.access_request = access_request
+        self.delete_request = delete_request
+        self.knot = knot
+
+    def execute(self, value: object) -> dict[str, object]:
+        result = self.knot.require("execute")(value)
+        if not isinstance(result, dict):
+            raise TypeError("Norn Knot must return a result mapping")
+        return result
+
+    def handle_create(self, value: object) -> object:
+        request = self._request(self.create_request, value)
+        return self.create(
+            context_access=request["context_access"],
+            token_id=request["token_id"],
+            name=request["name"],
+            read=request["read"],
+            write=request["write"],
+            manage=request["manage"],
+            grant=request["grant"],
+            timeout=request["timeout"],
+        )
+
+    def handle_list(self, value: object) -> object:
+        request = self._request(self.list_request, value)
+        return self.list(
+            context_access=request["context_access"], timeout=request["timeout"]
+        )
+
+    def handle_info(self, value: object) -> object:
+        request = self._request(self.info_request, value)
+        return self.info(
+            context_access=request["context_access"],
+            token_id=request["token_id"],
+            timeout=request["timeout"],
+        )
+
+    def handle_access(self, value: object) -> object:
+        request = self._request(self.access_request, value)
+        return self.access(
+            context_access=request["context_access"],
+            token_id=request["token_id"],
+            read=request["read"],
+            write=request["write"],
+            manage=request["manage"],
+            grant=request["grant"],
+            timeout=request["timeout"],
+        )
+
+    def handle_delete(self, value: object) -> object:
+        request = self._request(self.delete_request, value)
+        return self.delete(
+            context_access=request["context_access"],
+            token_id=request["token_id"],
+            timeout=request["timeout"],
+        )
+
+    @staticmethod
+    def _request(strand: AccessApi, value: object) -> Mapping[str, object]:
+        request = strand.require("execute")(value)
+        if not isinstance(request, Mapping):
+            raise TypeError("request strand must return a mapping")
+        return request
 
     def create(self, *, context_access: Mapping[str, object], token_id: str,
                name: str = "", read: Sequence[str] = (), write: Sequence[str] = (),
