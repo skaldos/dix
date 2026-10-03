@@ -2,17 +2,54 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tarfile
 import zipfile
 from email.parser import BytesParser
 from pathlib import Path
 
+from dix.core import ModuleComponent, create_core_component_registry
 from dix.modules import first_party_module_path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
+ROBA_MODULE = REPOSITORY / "modules" / "dix" / "roba"
+EXPECTED_COMPOSITIONS = {
+    "dix/roba/config",
+    "dix/roba/context",
+    "dix/roba/context_access",
+    "dix/roba/control",
+    "dix/roba/daemon",
+    "dix/roba/data",
+    "dix/roba/instance",
+    "dix/roba/loom",
+    "dix/roba/socket",
+    "dix/roba/state",
+    "dix/roba/token",
+}
+
+
+def _module_files() -> set[str]:
+    return {
+        path.relative_to(REPOSITORY / "modules").as_posix()
+        for path in ROBA_MODULE.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+    }
 
 
 def test_roba_module_is_explicitly_resolvable_from_source() -> None:
-    assert first_party_module_path("dix/roba") == (REPOSITORY / "modules" / "dix" / "roba").resolve()
+    assert first_party_module_path("dix/roba") == ROBA_MODULE.resolve()
+
+
+def test_roba_module_loads_exactly_the_reduced_composition_inventory() -> None:
+    registry = create_core_component_registry()
+    modules = registry.require("module", ModuleComponent)
+    for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
+        modules.load_module(first_party_module_path(module_id), module_id=module_id)
+
+    descriptor = next(
+        item for item in modules.module_descriptors() if item.id == "dix/roba"
+    )
+    assert set(descriptor.composition_ids) == EXPECTED_COMPOSITIONS
+    assert len(descriptor.composition_ids) == 11
 
 
 def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(tmp_path: Path) -> None:
@@ -29,70 +66,40 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
         names = set(archive.namelist())
         metadata_name = next(name for name in names if name.endswith(".dist-info/METADATA"))
         metadata = BytesParser().parsebytes(archive.read(metadata_name))
+    expected_module_files = {
+        f"dix/_modules/{relative}" for relative in _module_files()
+    }
+    assert expected_module_files <= names
     assert {
-        "dix/_modules/dix/roba/README.md",
-        "dix/_modules/dix/roba/README.de.md",
-        "dix/_modules/dix/roba/compositions/data_operations/knot.toml",
-        "dix/_modules/dix/roba/compositions/token_operations/knot.toml",
-        "dix/_modules/dix/roba/compositions/socket_operations/knot.toml",
-        "dix/_modules/dix/roba/compositions/context_operations/knot.toml",
-        "dix/_modules/dix/roba/compositions/instance_operations/knot.toml",
-        "dix/_modules/dix/roba/compositions/instance_create_request/strand.toml",
-        "dix/_modules/dix/roba/compositions/instance_snapshot_request/model.toml",
-        "dix/_modules/dix/roba/compositions/instance_delete_request/runtime.py",
-        "dix/_modules/dix/roba/compositions/data_set_request/strand.toml",
-        "dix/_modules/dix/roba/compositions/token_create_request/model.toml",
-        "dix/_modules/dix/roba/compositions/context_access_strand/strand.toml",
-        "dix/_modules/dix/roba/compositions/data/runtime.py",
-        "dix/_modules/dix/roba/compositions/token/runtime.py",
-        "dix/_modules/dix/roba/compositions/socket/runtime.py",
-        "dix/_modules/dix/roba/compositions/context/runtime.py",
-        "dix/_modules/dix/roba/compositions/instance/runtime.py",
-        "dix/_modules/dix/roba/apps/data/app.toml",
-        "dix/_modules/dix/roba/apps/token/app.toml",
-        "dix/_modules/dix/roba/apps/socket/app.toml",
-        "dix/_modules/dix/roba/apps/context/app.toml",
-        "dix/_modules/dix/roba/apps/instance/app.toml",
-        "dix/_modules/dix/roba/compositions/config/composition.toml",
-        "dix/_modules/dix/roba/compositions/daemon/composition.toml",
-        "dix/_modules/dix/roba/compositions/daemon_loom/composition.toml",
-        "dix/_modules/dix/roba/compositions/daemon_loom/loom.toml",
-        "dix/_modules/dix/roba/compositions/daemon_loom/runtime.py",
-        "dix/_modules/dix/roba/compositions/daemon_loom_config/model.toml",
-        "dix/_modules/dix/roba/compositions/daemon_loom_connection/model.toml",
-        "dix/_modules/dix/roba/compositions/daemon_loom_operations/knot.toml",
-        "dix/_modules/dix/roba/compositions/daemon_loom_status/model.toml",
-        "dix/_modules/dix/roba/compositions/loom/composition.toml",
+        "dix/_modules/dix/roba/compositions/loom/connection/capability/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/control/target/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/context/target/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/daemon/operations.knot.toml",
         "dix/_modules/dix/roba/compositions/loom/loom.toml",
-        "dix/_modules/dix/roba/compositions/loom/runtime.py",
-        "dix/_modules/dix/roba/compositions/loom_connection/composition.toml",
-        "dix/_modules/dix/roba/compositions/loom_connection/runtime.py",
-        "dix/_modules/dix/roba/compositions/loom_control_discovery/composition.toml",
-        "dix/_modules/dix/roba/compositions/loom_control_discovery/runtime.py",
-        "dix/_modules/dix/roba/compositions/loom_control_target/composition.toml",
-        "dix/_modules/dix/roba/compositions/loom_control_target/runtime.py",
-        "dix/_modules/dix/roba/compositions/loom_context_target/composition.toml",
-        "dix/_modules/dix/roba/compositions/loom_context_target/model.toml",
-        "dix/_modules/dix/roba/compositions/loom_context_target/runtime.py",
-        "dix/_modules/dix/roba/compositions/loom_context_target/strand.toml",
-        "dix/_modules/dix/roba/compositions/loom_daemon_target/composition.toml",
-        "dix/_modules/dix/roba/compositions/loom_daemon_target/runtime.py",
-        "dix/_modules/dix/roba/compositions/loom_routing/composition.toml",
-        "dix/_modules/dix/roba/compositions/loom_routing/knot.toml",
-        "dix/_modules/dix/roba/compositions/loom_routing/runtime.py",
-        "dix/_modules/dix/roba/compositions/loom_target/composition.toml",
-        "dix/_modules/dix/roba/compositions/loom_target/runtime.py",
-        "dix/_modules/dix/roba/compositions/control/composition.toml",
-        "dix/_modules/dix/roba/apps/daemon/app.toml",
-        "dix/_modules/dix/roba/apps/control/app.toml",
-        "dix/_modules/dix/roba/apps/managed/app.toml",
-        "dix/_modules/dix/roba/apps/cli/app.toml",
     } <= names
     assert not any("/manager/" in name or "/management/" in name for name in names)
     assert "roba" in metadata.get_all("Provides-Extra", [])
     requirements = metadata.get_all("Requires-Dist", [])
     for name in ("roba", "pydantic", "typer", "click"):
         assert any(item.startswith(name) and "extra == 'roba'" in item for item in requirements)
+
+
+def test_roba_sdist_contains_every_nested_module_artifact(tmp_path: Path) -> None:
+    output = tmp_path / "sdist"
+    subprocess.run(
+        ["uv", "build", "--sdist", "--no-sources", "--out-dir", str(output)],
+        cwd=REPOSITORY,
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+    archive_path = next(output.glob("*.tar.gz"))
+    with tarfile.open(archive_path, "r:gz") as archive:
+        names = set(archive.getnames())
+
+    for relative in _module_files():
+        suffix = f"/modules/{relative}"
+        assert any(name.endswith(suffix) for name in names), relative
 
 
 def test_wheel_installed_roba_module_runs_against_the_fixed_local_roba_wheel(tmp_path: Path) -> None:

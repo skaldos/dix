@@ -95,32 +95,6 @@ def main() -> int:
                     "logs_root": str(root / "logs"),
                     "timeout": 5.0,
                 }
-                loom_config = {**config, "daemon_id": "wheel-loom"}
-                loom = compositions.create_instance(
-                    CompositionInstanceSpec(
-                        "daemon_loom", "dix/roba/daemon_loom", {}, root,
-                    ),
-                    owner_scope_id="wheel-loom",
-                )
-                loom_execute = loom.api.require("execute")
-                daemon_ref = loom_execute(loom_config)[0]
-                start_ref = loom_execute(
-                    daemon_ref["value"], daemon_ref["object_id"]
-                )[0]
-                connection_ref = loom_execute(
-                    start_ref["value"], start_ref["object_id"]
-                )[0]
-                assert isinstance(connection_ref["value"]["control_token"], str)
-                daemon_ref = loom_execute(
-                    connection_ref["value"], connection_ref["object_id"]
-                )[0]
-                running_refs = loom_execute(
-                    daemon_ref["value"], daemon_ref["object_id"]
-                )
-                assert [item["object_id"] for item in running_refs] == ["status", "stop"]
-                stop_ref = next(item for item in running_refs if item["object_id"] == "stop")
-                loom_execute(stop_ref["value"], stop_ref["object_id"])
-                compositions.destroy_instance("wheel-loom", "daemon_loom")
                 connection_config = {**config, "daemon_id": "wheel-connect"}
                 connection_loom = compositions.create_instance(
                     CompositionInstanceSpec(
@@ -151,10 +125,10 @@ def main() -> int:
                 capability = connection_ref["value"]
                 control = roba.RobaClient(
                     env={
-                        "ROBA_RUNTIME_ROOT": loom_config["runtime_root"],
-                        "ROBA_LOGS_ROOT": loom_config["logs_root"],
+                        "ROBA_RUNTIME_ROOT": connection_config["runtime_root"],
+                        "ROBA_LOGS_ROOT": connection_config["logs_root"],
                     },
-                    timeout=loom_config["timeout"],
+                    timeout=connection_config["timeout"],
                 ).control(
                     locator=f"unix:{capability['control_socket']}",
                     token=capability["control_token"],

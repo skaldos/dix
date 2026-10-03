@@ -103,148 +103,30 @@ before writing changed fields; it requires Read **and** Write and is not atomic.
   authority. `dix/roba/context`: `create`, `list`, `credentials` plus technical config.
 - `dix/roba/context_access`: `resolve({context_locator, token})` and
   `from_context(context_id)`. Token may be `null` for a capability socket. The direct
-  resolver does not consult Control. `dix/roba/context_access_strand` exposes the same
-  explicit boundary through Norn.
+  resolver does not consult Control.
 - `dix/roba/instance`: native `create/snapshot/delete` on one Context;
   initial `state` must be a JSON object. `dix/roba/data`: native `get/set/delete`
-  for one key. `dix/roba/token` and
-  `dix/roba/socket`: native principal operations. These compositions can be consumed
-  directly with an explicit access value, independent of the CLI.
-- `dix/roba/{context,instance,data,token,socket}_operations`: owner-local Knots with known
-  request Strands and exposed `handle_*` functions. They validate direct handler calls
-  too. `execute` processes supplied known fields in spec order; unknown root fields
-  are ignored. Earlier effects are not rolled back if a later field fails.
-- Apps `daemon`, `managed`, `control`, `context`, `instance`, `data`, `token`, `socket` are composed
-  by `dix/roba/cli`. The CLI is argument-based; no generic JSON request file is
-  required. `--value_json` is only the encoding of **one** data value;
-  `--state_json` is only **one** initial Instance object.
+  for one key. `dix/roba/token` and `dix/roba/socket` expose native principal
+  operations. Each Domain Composition owns its request Strands, operation Knot,
+  `execute`, direct workhorse functions, and `handle_*` boundaries.
+- Domain `execute` processes supplied known fields in spec order; unknown root fields
+  are ignored. Earlier effects are not rolled back if a later field fails. The direct
+  functions preserve their existing explicit request and error contracts.
+- Apps `daemon`, `managed`, `control`, `context`, `instance`, `data`, `token`, and
+  `socket` are composed by `dix/roba/cli`. The CLI remains argument-based;
+  `--value_json` encodes one data value and `--state_json` one initial Instance object.
+- `dix/roba/loom` is the only ROBA Loom entry. It combines the daemon lifecycle and
+  Control discovery branches while delegating lifecycle effects to `dix/roba/daemon`.
 
 The modeled State composition still accepts exactly one of `context_id` (Owner from the
 DIX registry) or explicit `access`, plus a relative owner-local model path. Direct
 State access also accepts tokenless sockets, but its full-model `set` needs Read.
 
-## Follow the daemon Loom in a Python REPL
-
-`dix/roba/daemon_loom` is an in-process Composition, not a CLI. It exposes only
-`execute(value, object_id=None)`. Both forms return closed dictionaries containing exactly
-`object_id`, `description`, and `value`; the value is the complete input for a selected follow-up
-call. Start a clean Python REPL from the repository:
-
-```sh
-uv run --frozen --extra roba --extra dev python
-```
-
-Paste the following single `exec(...)` expression. It loads every module explicitly, uses an
-isolated temporary runtime, prints no credential value, follows every lifecycle step through Loom
-references, and guarantees visible cleanup in `finally`:
-
-```python
-exec(r'''
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
-from dix.core import CompositionComponent, ModuleComponent, create_core_component_registry
-from dix.core.composition import CompositionInstanceSpec
-from dix.modules import first_party_module_path
-
-
-def pick(references, object_id):
-    matches = [item for item in references if item["object_id"] == object_id]
-    if len(matches) != 1:
-        raise RuntimeError(f"expected one {object_id!r} reference, got {len(matches)}")
-    return matches[0]
-
-
-temporary = TemporaryDirectory(prefix="dix-roba-loom-repl-")
-root = Path(temporary.name)
-registry = create_core_component_registry()
-modules = registry.require("module", ModuleComponent)
-compositions = registry.require("composition", CompositionComponent)
-loaded = []
-composition_created = False
-start_attempted = False
-cleanup_errors = []
-seed = {
-    "daemon_id": "loom-repl",
-    "runtime_root": str(root / "runtime"),
-    "logs_root": str(root / "logs"),
-    "timeout": 5.0,
-}
-
-try:
-    for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
-        modules.load_module(first_party_module_path(module_id), module_id=module_id)
-        loaded.append(module_id)
-    instance = compositions.create_instance(
-        CompositionInstanceSpec(
-            "daemon_loom",
-            "dix/roba/daemon_loom",
-            {},
-            root,
-        ),
-        owner_scope_id="repl",
-    )
-    composition_created = True
-    execute = instance.api.require("execute")
-
-    daemon = pick(execute(seed), "daemon")
-    print("entry:", daemon["object_id"], daemon["description"])
-    start = pick(execute(daemon["value"], daemon["object_id"]), "start")
-    print("stopped offer:", start["object_id"])
-
-    start_attempted = True
-    connection = pick(execute(start["value"], start["object_id"]), "connection")
-    token = connection["value"]["control_token"]
-    print("connection:", connection["object_id"], type(token).__name__, bool(token))
-
-    daemon = pick(execute(connection["value"], connection["object_id"]), "daemon")
-    running = execute(daemon["value"], daemon["object_id"])
-    print("running offers:", [item["object_id"] for item in running])
-    status = pick(running, "status")
-    daemon_status = pick(execute(status["value"], status["object_id"]), "daemon_status")
-    print("status:", daemon_status["object_id"], daemon_status["value"]["contexts"])
-
-    stop = pick(running, "stop")
-    daemon = pick(execute(stop["value"], stop["object_id"]), "daemon")
-    start_attempted = False
-    print("after stop:", daemon["object_id"])
-finally:
-    if start_attempted and composition_created:
-        try:
-            cleanup_daemon = pick(execute(seed), "daemon")
-            cleanup_offers = execute(
-                cleanup_daemon["value"], cleanup_daemon["object_id"]
-            )
-            cleanup_stops = [item for item in cleanup_offers if item["object_id"] == "stop"]
-            if cleanup_stops:
-                execute(cleanup_stops[0]["value"], cleanup_stops[0]["object_id"])
-        except Exception as error:
-            cleanup_errors.append(error)
-    if composition_created:
-        try:
-            compositions.destroy_instance("repl", "daemon_loom")
-        except Exception as error:
-            cleanup_errors.append(error)
-    for module_id in reversed(loaded):
-        try:
-            modules.unload_module(module_id)
-        except Exception as error:
-            cleanup_errors.append(error)
-    temporary.cleanup()
-    if cleanup_errors:
-        raise ExceptionGroup("daemon Loom REPL cleanup failed", cleanup_errors)
-''')
-```
-
-The connection value contains the one-time Control capability in memory. The example proves only
-that it is a non-empty string and never prints the value. Loom does not persist, redact, retry, or
-recover that capability.
-
-## Follow the connection-centered ROBA Loom in a Python REPL
+## Follow the single ROBA Loom in a Python REPL
 
 <!-- ROBA_CONNECTION_LOOM_REPL -->
 
-`dix/roba/loom` is the broader in-process entry built on the unchanged daemon Loom. A basic
+`dix/roba/loom` is the single in-process ROBA Loom entry. A basic
 connection offers only `daemon`; a running capability connection offers `daemon` and `control`.
 Following `control -> connect` discovers the currently visible Contexts and returns one closed
 `context` reference per Context, sorted by `context_id`. The native Control API below is used only
@@ -252,10 +134,11 @@ to create two fixtures. Discovery, selection, terminal reuse, lifecycle cleanup,
 result go through the public Loom `execute` function. Capability values remain in memory and are
 never printed.
 
-Start the same clean Python REPL shown above and paste this single expression. The walkthrough
-pauses before every externally relevant step. Press **Enter** to continue or enter **q** to stop;
-the `finally` block always stops a started daemon and removes the temporary graph. All diagnostic
-output is English and every token value is replaced with `<redacted>`:
+Start a clean Python REPL with `uv run --frozen --extra roba --extra dev python` and paste
+this single expression. The walkthrough pauses before every externally relevant step. Press
+**Enter** to continue or enter **q** to stop; the `finally` block always stops a started daemon
+and removes the temporary graph. All diagnostic output is English and every token value is
+replaced with `<redacted>`:
 
 ```python
 exec(r'''
