@@ -5,6 +5,9 @@ id = "strand"
 datamodel = "datamodel"
 element = "element"
 
+[functions.execute]
+description = "Process one value through the input and output boundaries."
+
 [functions.process_input]
 description = "Validate and materialize one value against the strand input boundary."
 

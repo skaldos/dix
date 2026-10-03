@@ -51,11 +51,12 @@ def _root_cause(error: BaseException) -> BaseException:
     return current
 
 
-def test_atomic_spec_is_normalized_immutably_without_public_functions(tmp_path: Path) -> None:
+def test_atomic_spec_is_normalized_immutably_with_exact_public_functions(tmp_path: Path) -> None:
     _write_atomic(tmp_path)
     instance = _create(tmp_path)
 
     assert {item.id for item in instance.api.functions()} == {
+        "execute",
         "process_input",
         "process_output",
     }
@@ -64,6 +65,47 @@ def test_atomic_spec_is_normalized_immutably_without_public_functions(tmp_path: 
     assert instance.runtime.specification.output.type == "integer"
     assert instance.api.require("process_input")("value") == "value"
     assert instance.api.require("process_output")(4) == 4
+
+
+def test_execute_passes_an_identity_compatible_atomic_value_through_both_boundaries(
+    tmp_path: Path,
+) -> None:
+    _write_atomic(
+        tmp_path,
+        "[strand]\nid='identity'\n[input]\ntype='string'\n[output]\ntype='string'\n",
+    )
+    api = _create(tmp_path).api
+    value = "identity-value"
+
+    assert api.require("execute")(value) is value
+
+
+def test_execute_calls_input_then_output_once_with_the_materialized_value(
+    tmp_path: Path,
+) -> None:
+    _write_atomic(
+        tmp_path,
+        "[strand]\nid='identity'\n[input]\ntype='string'\n[output]\ntype='string'\n",
+    )
+    runtime = _create(tmp_path).runtime
+    materialized = object()
+    result = object()
+    calls: list[tuple[str, object]] = []
+
+    def process_input(value: object) -> object:
+        calls.append(("input", value))
+        return materialized
+
+    def process_output(value: object) -> object:
+        calls.append(("output", value))
+        return result
+
+    runtime.process_input = process_input
+    runtime.process_output = process_output
+
+    source = object()
+    assert runtime.execute(source) is result
+    assert calls == [("input", source), ("output", materialized)]
 
 
 def test_model_spec_is_flat_native_and_immutable(tmp_path: Path) -> None:
@@ -185,6 +227,21 @@ def test_atomic_input_and_output_failures_are_distinct(tmp_path: Path) -> None:
     assert "output" in str(output_error.value)
 
 
+def test_execute_preserves_input_and_incompatible_output_boundary_errors(tmp_path: Path) -> None:
+    _write_atomic(tmp_path)
+    execute = _create(tmp_path).api.require("execute")
+
+    with pytest.raises(Exception) as input_error:
+        execute(4)
+    with pytest.raises(Exception) as output_error:
+        execute("four")
+
+    assert type(input_error.value).__name__ == "StrandInputValueError"
+    assert "input" in str(input_error.value)
+    assert type(output_error.value).__name__ == "StrandOutputValueError"
+    assert "output" in str(output_error.value)
+
+
 def test_model_boundaries_return_new_native_dicts_and_report_structure(tmp_path: Path) -> None:
     (tmp_path / "model.toml").write_text(
         "name='Pair'\n[fields.name]\ntype='string'\n[fields.count]\ntype='integer'\n"
@@ -199,10 +256,15 @@ def test_model_boundaries_return_new_native_dicts_and_report_structure(tmp_path:
 
     first = api.require("process_input")(raw)
     second = api.require("process_input")(raw)
+    executed = api.require("execute")(raw)
     assert first == raw
     assert type(first) is dict
     assert first is not raw
     assert second is not first
+    assert executed == raw
+    assert type(executed) is dict
+    assert executed is not raw
+    assert executed is not first
 
     with pytest.raises(Exception, match="missing_field"):
         api.require("process_input")({"name": "alpha"})
@@ -228,13 +290,35 @@ def test_norn_is_delivered_and_resolvable_from_an_installed_wheel(tmp_path: Path
         capture_output=True,
     )
     wheel = next(output.glob("*.whl"))
-    command = (
-        "from dix.modules import first_party_module_path; "
-        "path=first_party_module_path('dix/norn'); "
-        "assert path.name == 'norn'; "
-        "assert (path/'compositions/strand/composition.toml').is_file(); "
-        "print('wheel-norn-module=ok')"
-    )
+    command = """
+import tempfile
+from pathlib import Path
+
+from dix.core import CompositionComponent, ModuleComponent, create_core_component_registry
+from dix.core.composition import CompositionInstanceSpec
+from dix.modules import first_party_module_path
+
+path = first_party_module_path("dix/norn")
+assert path.name == "norn"
+assert (path / "compositions/strand/composition.toml").is_file()
+root = Path(tempfile.mkdtemp())
+(root / "strand.toml").write_text(
+    "[strand]\\nid='wheel'\\n[input]\\ntype='string'\\n[output]\\ntype='string'\\n"
+)
+registry = create_core_component_registry()
+modules = registry.require("module", ModuleComponent)
+compositions = registry.require("composition", CompositionComponent)
+modules.load_module(path, module_id="dix/norn")
+instance = compositions.create_instance(
+    CompositionInstanceSpec("strand", "dix/norn/strand", {"spec": "strand.toml"}, root),
+    owner_scope_id="wheel-test",
+)
+assert {item.id for item in instance.api.functions()} == {
+    "execute", "process_input", "process_output"
+}
+assert instance.api.require("execute")("wheel-value") == "wheel-value"
+print("wheel-norn-strand-execute=ok")
+"""
     completed = subprocess.run(
         [
             "uv",
@@ -255,4 +339,4 @@ def test_norn_is_delivered_and_resolvable_from_an_installed_wheel(tmp_path: Path
         capture_output=True,
     )
     assert completed.returncode == 0, completed.stderr
-    assert completed.stdout == "wheel-norn-module=ok\n"
+    assert completed.stdout == "wheel-norn-strand-execute=ok\n"

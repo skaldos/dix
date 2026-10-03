@@ -184,6 +184,56 @@ def test_execute_uses_model_order_and_ignores_missing_and_unknown_fields(
     assert instance.api.require("execute")({}) == {}
 
 
+def test_knot_uses_a_direct_identity_compatible_norn_strand_alias(tmp_path: Path) -> None:
+    module = tmp_path / "direct-strand"
+    owner_root = _write_composition(
+        module,
+        "owner",
+        body="""[composition]
+id = "owner"
+[compositions.request]
+use = "dix/norn/strand"
+config = { spec = "request.toml" }
+[compositions.knot]
+use = "dix/norn/knot"
+config = { model = "knot.toml" }
+[functions.execute]
+[functions.handle_run]
+""",
+        runtime=(
+            "class Runtime:\n"
+            "    def __init__(self, *, context, config, request, knot):\n"
+            "        self.knot = knot\n"
+            "        self.calls = []\n"
+            "    def execute(self, value): return self.knot.require('execute')(value)\n"
+            "    def handle_run(self, value):\n"
+            "        self.calls.append(value)\n"
+            "        return f'handled:{value}'\n"
+        ),
+    )
+    (owner_root / "request.toml").write_text(
+        "[strand]\nid='request'\n[input]\ntype='string'\n[output]\ntype='string'\n"
+    )
+    (owner_root / "knot.toml").write_text(
+        "[knot]\nid='direct'\n[fields.run]\nstrand='request'\nhandler='handle_run'\n"
+    )
+    modules, compositions = _components()
+    modules.load_module(module, module_id="test/direct-strand")
+    instance = compositions.create_instance(
+        CompositionInstanceSpec("owner", "test/direct-strand/owner", {}, tmp_path),
+        owner_scope_id="direct-strand-test",
+    )
+
+    execute = instance.api.require("execute")
+    assert execute({"run": "value"}) == {"run": "handled:value"}
+    assert execute({}) == {}
+    assert execute({"unknown": "ignored"}) == {}
+    assert execute({"unknown": "ignored", "run": "next"}) == {
+        "run": "handled:next"
+    }
+    assert instance.runtime.calls == ["value", "next"]
+
+
 def test_execute_rejects_non_mapping_without_calls(tmp_path: Path) -> None:
     _owner_root, compositions, instance = _create(tmp_path)
 

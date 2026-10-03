@@ -94,6 +94,9 @@ class Runtime:
         self._input = self._bind_boundary(self.specification.input, element)
         self._output = self._bind_boundary(self.specification.output, element)
 
+    def execute(self, value: object) -> object:
+        return self.process_output(self.process_input(value))
+
     def process_input(self, value: object) -> object:
         """Validate and materialize one value against the input boundary."""
         return self._process(self._input, value, boundary="input")
