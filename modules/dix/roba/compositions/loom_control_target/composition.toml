@@ -1,8 +1,0 @@
-[composition]
-id = "loom_control_target"
-
-[compositions.connection]
-use = "dix/roba/loom_connection"
-
-[functions.execute]
-description = "Materialize one exact Control target while preserving its capability connection."

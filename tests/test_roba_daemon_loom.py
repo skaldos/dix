@@ -19,7 +19,7 @@ def _graph(tmp_path: Path):
     for module_id in ("dix/state", "dix/cli", "dix/norn", "dix/roba"):
         modules.load_module(first_party_module_path(module_id), module_id=module_id)
     instance = compositions.create_instance(
-        CompositionInstanceSpec("daemon_loom", "dix/roba/daemon_loom", {}, tmp_path),
+        CompositionInstanceSpec("loom", "dix/roba/loom", {}, tmp_path),
         owner_scope_id="test",
     )
     return modules, compositions, instance
@@ -62,24 +62,25 @@ def _select(references: list[dict[str, object]], object_id: str) -> dict[str, ob
     return matches[0]
 
 
-def test_real_daemon_loom_traverses_start_status_stop_and_cleans_up(tmp_path: Path) -> None:
+def _connect(execute, connection: dict[str, object]) -> dict[str, object]:
+    daemon = _select(execute(connection, "connection"), "daemon")
+    return _select(execute(daemon["value"], "daemon"), "connect")
+
+
+def _offers(execute, connection: dict[str, object]) -> list[dict[str, object]]:
+    connect = _connect(execute, connection)
+    return execute(connect["value"], "connect")
+
+
+def test_real_roba_loom_traverses_start_status_stop_and_cleans_up(tmp_path: Path) -> None:
     modules, compositions, instance = _graph(tmp_path)
     execute = instance.api.require("execute")
     config = _config(tmp_path)
     try:
-        assert {item.id for item in instance.api.functions()} == {
-            "execute",
-            "materialize_config",
-            "materialize_connection",
-            "materialize_status",
-            "handle_start",
-            "handle_status",
-            "handle_stop",
-        }
+        assert "execute" in {item.id for item in instance.api.functions()}
         entry = execute(config)
-        assert [item["object_id"] for item in entry] == ["daemon"]
-        daemon = entry[0]
-        stopped_offers = execute(daemon["value"], daemon["object_id"])
+        assert [item["object_id"] for item in entry] == ["connection"]
+        stopped_offers = _offers(execute, entry[0]["value"])
         assert [item["object_id"] for item in stopped_offers] == ["start"]
 
         start = stopped_offers[0]
@@ -95,9 +96,7 @@ def test_real_daemon_loom_traverses_start_status_stop_and_cleans_up(tmp_path: Pa
         token = connection_value["control_token"]
         assert isinstance(token, str) and len(token) > 32
 
-        back = execute(connection["value"], connection["object_id"])
-        assert [item["object_id"] for item in back] == ["daemon"]
-        running_offers = execute(back[0]["value"], back[0]["object_id"])
+        running_offers = _offers(execute, connection["value"])
         assert [item["object_id"] for item in running_offers] == ["status", "stop"]
 
         status = _select(running_offers, "status")
@@ -112,11 +111,11 @@ def test_real_daemon_loom_traverses_start_status_stop_and_cleans_up(tmp_path: Pa
 
         stop = _select(running_offers, "stop")
         stopped = execute(stop["value"], stop["object_id"])
-        assert [item["object_id"] for item in stopped] == ["daemon"]
+        assert [item["object_id"] for item in stopped] == ["connection"]
         assert stopped[0]["value"] == config
         assert [
             item["object_id"]
-            for item in execute(stopped[0]["value"], stopped[0]["object_id"])
+            for item in _offers(execute, stopped[0]["value"])
         ] == ["start"]
         assert not Path(str(config["runtime_root"])).joinpath(
             "daemons", str(config["daemon_id"])
@@ -125,7 +124,7 @@ def test_real_daemon_loom_traverses_start_status_stop_and_cleans_up(tmp_path: Pa
                              f"{config['daemon_id']}.log").read_text(errors="ignore")
     finally:
         _cleanup(config)
-        compositions.destroy_instance("test", "daemon_loom")
+        compositions.destroy_instance("test", "loom")
         for module_id in ("dix/roba", "dix/norn", "dix/cli", "dix/state"):
             modules.unload_module(module_id)
 
@@ -135,8 +134,7 @@ def test_stale_start_does_not_replace_or_stop_externally_started_daemon(tmp_path
     execute = instance.api.require("execute")
     config = _config(tmp_path, "stale-start")
     environment = _environment(config)
-    daemon = execute(config)[0]
-    start = execute(daemon["value"], daemon["object_id"])[0]
+    start = _select(_offers(execute, execute(config)[0]["value"]), "start")
     external = start_daemon(str(config["daemon_id"]), env=environment)
     try:
         with pytest.raises(Exception, match="start selection is stale") as captured:
@@ -160,14 +158,9 @@ def test_stale_running_action_after_external_stop_has_no_second_effect(
     config = _config(tmp_path, f"stale-{selected_id}")
     environment = _environment(config)
     try:
-        daemon = execute(config)[0]
-        start = execute(daemon["value"], daemon["object_id"])[0]
+        start = _select(_offers(execute, execute(config)[0]["value"]), "start")
         connection = execute(start["value"], start["object_id"])[0]
-        daemon = execute(connection["value"], connection["object_id"])[0]
-        selected = _select(
-            execute(daemon["value"], daemon["object_id"]),
-            selected_id,
-        )
+        selected = _select(_offers(execute, connection["value"]), selected_id)
         stop_daemon(daemon=f"id:{config['daemon_id']}", env=environment)
 
         with pytest.raises(Exception, match=f"{selected_id} selection is stale") as captured:
@@ -186,10 +179,9 @@ def test_existing_runtime_without_endpoint_is_not_misreported_as_stopped(tmp_pat
     config = _config(tmp_path, "ambiguous")
     runtime = Path(str(config["runtime_root"])) / "daemons" / str(config["daemon_id"])
     runtime.mkdir(parents=True)
-    daemon = execute(config)[0]
     try:
         with pytest.raises(Exception, match="runtime exists without daemon endpoint") as captured:
-            execute(daemon["value"], daemon["object_id"])
+            _offers(execute, execute(config)[0]["value"])
         assert type(captured.value).__name__ == "DaemonLoomStateError"
     finally:
         _cleanup(config)
@@ -205,17 +197,16 @@ def test_unreachable_existing_endpoint_preserves_native_status_error(tmp_path: P
     ).socket
     endpoint.parent.mkdir(parents=True)
     endpoint.touch()
-    daemon = execute(config)[0]
     try:
         with pytest.raises(Exception) as captured:
-            execute(daemon["value"], daemon["object_id"])
+            _offers(execute, execute(config)[0]["value"])
         assert type(captured.value).__name__ == "CoreRuntimeError"
         assert "request failed" in str(captured.value)
     finally:
         _cleanup(config)
 
 
-def test_daemon_loom_strands_reject_extra_or_wrong_fields_before_effect(tmp_path: Path) -> None:
+def test_roba_loom_strands_reject_extra_or_wrong_fields_before_effect(tmp_path: Path) -> None:
     _modules, _compositions, instance = _graph(tmp_path)
     execute = instance.api.require("execute")
     config = _config(tmp_path, "invalid")
@@ -234,8 +225,7 @@ def test_native_start_failure_remains_visible_and_cleans_partial_runtime(tmp_pat
     logs_root = Path(str(config["logs_root"]))
     logs_root.parent.mkdir(parents=True, exist_ok=True)
     logs_root.write_text("not-a-directory")
-    daemon = execute(config)[0]
-    start = execute(daemon["value"], daemon["object_id"])[0]
+    start = _select(_offers(execute, execute(config)[0]["value"]), "start")
 
     with pytest.raises(OSError):
         execute(start["value"], start["object_id"])

@@ -1,32 +1,59 @@
 [composition]
 id = "loom"
 
+[compositions.daemon_config]
+use = "dix/norn/strand"
+config = { spec = "daemon/config/strand.toml" }
+
+[compositions.capability_connection]
+use = "dix/norn/strand"
+config = { spec = "connection/capability/strand.toml" }
+
 [compositions.connection]
-use = "dix/roba/loom_connection"
+use = "dix/norn/strand"
+config = { spec = "connection/strand.toml" }
+
+[compositions.daemon]
+use = "dix/norn/strand"
+config = { spec = "connection/strand.toml" }
+
+[compositions.control]
+use = "dix/norn/strand"
+config = { spec = "connection/strand.toml" }
 
 [compositions.daemon_target]
-use = "dix/roba/loom_daemon_target"
+use = "dix/norn/strand"
+config = { spec = "daemon/target/strand.toml" }
 
 [compositions.control_target]
-use = "dix/roba/loom_control_target"
+use = "dix/norn/strand"
+config = { spec = "control/target/strand.toml" }
 
 [compositions.context_target]
-use = "dix/roba/loom_context_target"
-
-[compositions.control_discovery]
-use = "dix/roba/loom_control_discovery"
+use = "dix/norn/strand"
+config = { spec = "context/target/strand.toml" }
 
 [compositions.target]
-use = "dix/roba/loom_target"
+use = "dix/norn/strand"
+config = { spec = "target/strand.toml" }
+
+[compositions.daemon_status]
+use = "dix/norn/strand"
+config = { spec = "daemon/status/strand.toml" }
 
 [compositions.routing]
-use = "dix/roba/loom_routing"
+use = "dix/norn/knot"
+config = { model = "routing.knot.toml" }
+
+[compositions.operations]
+use = "dix/norn/knot"
+config = { model = "daemon/operations.knot.toml" }
 
 [compositions.object_reference]
 use = "dix/norn/object_reference"
 
-[compositions.daemon_loom]
-use = "dix/roba/daemon_loom"
+[compositions.roba_daemon]
+use = "dix/roba/daemon"
 
 [compositions.loom]
 use = "dix/norn/loom"
@@ -34,3 +61,33 @@ config = { spec = "loom.toml" }
 
 [functions.execute]
 description = "Traverse sparse ROBA connections and explicitly selected provider targets."
+
+[functions.handle_daemon]
+description = "Add the local daemon target marker without reducing the connection."
+
+[functions.handle_control]
+description = "Add the local Control target marker without reducing the capability connection."
+
+[functions.handle_start]
+description = "Start one explicitly configured ROBA daemon."
+
+[functions.handle_status]
+description = "Read native status from one explicitly configured ROBA daemon."
+
+[functions.handle_stop]
+description = "Stop one explicitly configured ROBA daemon and return its configuration."
+
+[functions.materialize_connection]
+description = "Materialize one exact provider-local ROBA connection variant."
+
+[functions.materialize_daemon_target]
+description = "Materialize one exact daemon target while preserving its ROBA connection."
+
+[functions.materialize_control_target]
+description = "Materialize one exact Control target while preserving its capability connection."
+
+[functions.materialize_context_target]
+description = "Materialize one exact terminal Context target with a direct Unix locator."
+
+[functions.discover_contexts]
+description = "Discover live Context targets through one explicit Control capability."

@@ -1,8 +1,0 @@
-[composition]
-id = "loom_connection"
-
-[compositions.daemon_loom]
-use = "dix/roba/daemon_loom"
-
-[functions.execute]
-description = "Materialize one exact provider-local ROBA connection variant."

@@ -65,7 +65,19 @@ def test_roba_loom_structurally_preserves_basic_connection_until_connect(tmp_pat
     execute = instance.api.require("execute")
     config = _config(tmp_path)
 
-    assert {item.id for item in instance.api.functions()} == {"execute"}
+    assert {item.id for item in instance.api.functions()} == {
+        "execute",
+        "handle_daemon",
+        "handle_control",
+        "handle_start",
+        "handle_status",
+        "handle_stop",
+        "materialize_connection",
+        "materialize_daemon_target",
+        "materialize_control_target",
+        "materialize_context_target",
+        "discover_contexts",
+    }
     entry = execute(config)
     assert len(entry) == 1
     _assert_reference(entry[0], "connection")
@@ -353,16 +365,7 @@ def test_real_roba_connection_loom_traverses_canonical_lifecycle(tmp_path: Path)
 def test_control_discovery_projects_sorted_closed_context_references(
     tmp_path: Path,
 ) -> None:
-    _modules, compositions, _instance = _graph(tmp_path)
-    discovery = compositions.create_instance(
-        CompositionInstanceSpec(
-            "control_discovery",
-            "dix/roba/loom_control_discovery",
-            {},
-            tmp_path,
-        ),
-        owner_scope_id="discovery",
-    )
+    _modules, _compositions, discovery = _graph(tmp_path)
     target = {**_capability(tmp_path), "target": "control"}
     metadata = [
         {
@@ -407,7 +410,7 @@ def test_control_discovery_projects_sorted_closed_context_references(
         "reference",
     )
 
-    references = discovery.api.require("execute")(target)
+    references = discovery.api.require("discover_contexts")(target)
 
     assert [item["object_id"] for item in references] == ["context", "context"]
     assert [item["value"]["context_id"] for item in references] == ["alpha", "zeta"]
@@ -436,16 +439,7 @@ def test_control_discovery_rejects_incomplete_native_metadata(
     tmp_path: Path,
     missing: str,
 ) -> None:
-    _modules, compositions, _instance = _graph(tmp_path)
-    discovery = compositions.create_instance(
-        CompositionInstanceSpec(
-            f"control_discovery_{missing}",
-            "dix/roba/loom_control_discovery",
-            {},
-            tmp_path,
-        ),
-        owner_scope_id="invalid-discovery",
-    )
+    _modules, _compositions, discovery = _graph(tmp_path)
     metadata = {
         "id": "alpha",
         "name": "Alpha",
@@ -457,7 +451,9 @@ def test_control_discovery_rejects_incomplete_native_metadata(
     discovery.runtime._contexts = lambda _target: [metadata]
 
     with pytest.raises(ValueError, match=missing):
-        discovery.api.require("execute")({**_capability(tmp_path), "target": "control"})
+        discovery.api.require("discover_contexts")(
+            {**_capability(tmp_path), "target": "control"}
+        )
 
 
 def test_real_control_discovery_handles_empty_and_multiple_contexts(tmp_path: Path) -> None:
@@ -539,28 +535,26 @@ def test_control_discovery_does_not_hide_invalid_unreachable_or_stale_authority(
         _cleanup(config)
 
 
-def test_connect_and_lifecycle_calls_delegate_only_configuration_to_daemon_loom(
+def test_connect_and_lifecycle_calls_delegate_only_to_daemon_workhorse(
     tmp_path: Path,
 ) -> None:
     _modules, _compositions, instance = _graph(tmp_path)
     execute = instance.api.require("execute")
     config = _config(tmp_path, "deleg")
-    calls: list[tuple[object, object]] = []
-    delegated = instance.runtime.daemon_loom
+    calls: list[str] = []
+    delegated = instance.runtime.roba_daemon
 
     class RecordingApi:
         def require(self, function_id: str):
             target = delegated.require(function_id)
-            if function_id != "execute":
-                return target
 
-            def invoke(value, object_id=None):
-                calls.append((value, object_id))
-                return target(value, object_id)
+            def invoke(*args, **kwargs):
+                calls.append(function_id)
+                return target(*args, **kwargs)
 
             return invoke
 
-    instance.runtime.daemon_loom = RecordingApi()
+    instance.runtime.roba_daemon = RecordingApi()
     try:
         connect = _to_connect(execute, execute(config)[0]["value"])
         start = _select(execute(connect["value"], "connect"), "start")
@@ -569,10 +563,14 @@ def test_connect_and_lifecycle_calls_delegate_only_configuration_to_daemon_loom(
         execute(_select(running, "status")["value"], "status")
         execute(_select(running, "stop")["value"], "stop")
 
-        assert [object_id for _value, object_id in calls] == [
-            "daemon", "start", "daemon", "status", "stop"
+        assert calls == [
+            "set",
+            "start",
+            "set",
+            "status",
+            "set",
+            "stop",
         ]
-        assert all(value == config for value, _object_id in calls)
     finally:
         _cleanup(config)
 

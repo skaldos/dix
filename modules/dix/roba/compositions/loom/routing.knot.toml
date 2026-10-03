@@ -1,5 +1,5 @@
 [knot]
-id = "roba_loom_routing"
+id = "routing"
 
 [fields.daemon]
 strand = "daemon"

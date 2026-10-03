@@ -1,0 +1,8 @@
+[strand]
+id = "target"
+
+[input]
+type = "object"
+
+[output]
+type = "object"

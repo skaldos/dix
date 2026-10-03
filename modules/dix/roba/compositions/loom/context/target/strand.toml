@@ -1,5 +1,5 @@
 [strand]
-id = "roba_loom_context_target"
+id = "context_target"
 
 [input]
 type = "model"

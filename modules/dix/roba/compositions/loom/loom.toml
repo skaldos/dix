@@ -1,5 +1,5 @@
 [loom]
-id = "roba_connection"
+id = "roba"
 
 [[entry]]
 target = "connection"
@@ -23,6 +23,18 @@ strand = "daemon_target"
 target = "connect"
 value = true
 
+[[objects.daemon.offers]]
+target = "start"
+fields = ["daemon_id", "runtime_root", "logs_root", "timeout"]
+
+[[objects.daemon.offers]]
+target = "status"
+fields = ["daemon_id", "runtime_root", "logs_root", "timeout"]
+
+[[objects.daemon.offers]]
+target = "stop"
+fields = ["daemon_id", "runtime_root", "logs_root", "timeout"]
+
 [objects.control]
 description = "Use the ROBA Control authority carried by this connection."
 strand = "control_target"
@@ -40,3 +52,38 @@ offers = []
 description = "Use one live ROBA context."
 strand = "context_target"
 offers = []
+
+[objects.start]
+description = "Start the configured ROBA daemon."
+strand = "daemon_config"
+knot = "operations"
+field = "start"
+
+[[objects.start.offers]]
+target = "connection"
+value = true
+
+[objects.status]
+description = "Read the configured ROBA daemon status."
+strand = "daemon_config"
+knot = "operations"
+field = "status"
+
+[[objects.status.offers]]
+target = "daemon_status"
+value = true
+
+[objects.daemon_status]
+description = "Inspect the native ROBA daemon status."
+strand = "daemon_status"
+offers = []
+
+[objects.stop]
+description = "Stop the configured ROBA daemon."
+strand = "daemon_config"
+knot = "operations"
+field = "stop"
+
+[[objects.stop.offers]]
+target = "connection"
+value = true
