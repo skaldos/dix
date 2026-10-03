@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Protocol
 
 from roba import daemon_status, resolve_daemon_locator
@@ -28,9 +29,68 @@ class Runtime:
         daemon_status: Api,
         loom: Api,
         operations: Api,
+        roba_daemon: Api,
     ) -> None:
+        self.connection = connection
         self.daemon_config = daemon_config
+        self.daemon_status = daemon_status
         self.loom = loom
+        self.operations = operations
+        self.roba_daemon = roba_daemon
+
+    def materialize_config(self, value: object) -> dict[str, object]:
+        return _materialize(
+            self.daemon_config, value, "daemon configuration strand"
+        )
+
+    def materialize_connection(self, value: object) -> dict[str, object]:
+        return _materialize(self.connection, value, "daemon connection strand")
+
+    def materialize_status(self, value: object) -> dict[str, object]:
+        return _materialize(self.daemon_status, value, "daemon status strand")
+
+    def handle_start(self, value: object) -> dict[str, object]:
+        request = self._request(value)
+        self._configure(request)
+        creation = self.roba_daemon.require("start")()
+        return {
+            **request,
+            "pid": _required_integer(getattr(creation, "pid", None), "pid"),
+            "daemon_socket": str(
+                _required_path(
+                    getattr(creation, "daemon_socket", None), "daemon_socket"
+                )
+            ),
+            "control_socket": str(
+                _required_path(
+                    getattr(creation, "control_socket", None), "control_socket"
+                )
+            ),
+            "control_token": _required_creation_string(
+                getattr(creation, "control_token", None), "control_token"
+            ),
+        }
+
+    def handle_status(self, value: object) -> dict[str, object]:
+        request = self._request(value)
+        self._configure(request)
+        status = self.roba_daemon.require("status")()
+        if not isinstance(status, Mapping):
+            raise TypeError("ROBA daemon status must return a mapping")
+        return dict(status)
+
+    def handle_stop(self, value: object) -> dict[str, object]:
+        request = self._request(value)
+        self._configure(request)
+        stopped = self.roba_daemon.require("stop")()
+        if not isinstance(stopped, Mapping):
+            raise TypeError("ROBA daemon stop must return a mapping")
+        return request
+
+    def _configure(self, request: Mapping[str, object]) -> None:
+        changed = self.roba_daemon.require("set")(request)
+        if type(changed) is not bool:
+            raise TypeError("ROBA daemon set must return a boolean")
 
     def execute(
         self,
@@ -55,10 +115,7 @@ class Runtime:
         return _references(execute(value, object_id))
 
     def _request(self, value: object) -> dict[str, object]:
-        result = self.daemon_config.require("execute")(value)
-        if not isinstance(result, dict):
-            raise TypeError("daemon configuration Strand must return a dictionary")
-        return result
+        return self.materialize_config(value)
 
     @staticmethod
     def _running(request: Mapping[str, object]) -> bool:
@@ -84,6 +141,13 @@ def _references(value: object) -> list[dict[str, object]]:
     return value
 
 
+def _materialize(strand: Api, value: object, label: str) -> dict[str, object]:
+    result = strand.require("execute")(value)
+    if not isinstance(result, dict):
+        raise TypeError(f"{label} must return a dictionary")
+    return result
+
+
 def _environment(request: Mapping[str, object]) -> dict[str, str]:
     environment = {key: value for key, value in os.environ.items() if not key.startswith("ROBA_")}
     environment["ROBA_RUNTIME_ROOT"] = _required_string(request, "runtime_root")
@@ -95,4 +159,22 @@ def _required_string(request: Mapping[str, object], name: str) -> str:
     value = request.get(name)
     if not isinstance(value, str) or not value:
         raise TypeError(f"ROBA daemon configuration {name} must be a non-empty string")
+    return value
+
+
+def _required_creation_string(value: object, label: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise TypeError(f"ROBA daemon creation {label} must be a non-empty string")
+    return value
+
+
+def _required_integer(value: object, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"ROBA daemon creation {label} must be an integer")
+    return value
+
+
+def _required_path(value: object, label: str) -> Path:
+    if not isinstance(value, Path):
+        raise TypeError(f"ROBA daemon creation {label} must be a path")
     return value

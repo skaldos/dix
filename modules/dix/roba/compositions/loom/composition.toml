@@ -1,9 +1,6 @@
 [composition]
 id = "loom"
 
-[compositions.daemon_config]
-use = "dix/roba/daemon_loom_config"
-
 [compositions.connection]
 use = "dix/roba/loom_connection"
 

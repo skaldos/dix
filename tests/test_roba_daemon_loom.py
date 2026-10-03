@@ -67,7 +67,15 @@ def test_real_daemon_loom_traverses_start_status_stop_and_cleans_up(tmp_path: Pa
     execute = instance.api.require("execute")
     config = _config(tmp_path)
     try:
-        assert {item.id for item in instance.api.functions()} == {"execute"}
+        assert {item.id for item in instance.api.functions()} == {
+            "execute",
+            "materialize_config",
+            "materialize_connection",
+            "materialize_status",
+            "handle_start",
+            "handle_status",
+            "handle_stop",
+        }
         entry = execute(config)
         assert [item["object_id"] for item in entry] == ["daemon"]
         daemon = entry[0]

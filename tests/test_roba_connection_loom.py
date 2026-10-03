@@ -551,6 +551,8 @@ def test_connect_and_lifecycle_calls_delegate_only_configuration_to_daemon_loom(
     class RecordingApi:
         def require(self, function_id: str):
             target = delegated.require(function_id)
+            if function_id != "execute":
+                return target
 
             def invoke(value, object_id=None):
                 calls.append((value, object_id))

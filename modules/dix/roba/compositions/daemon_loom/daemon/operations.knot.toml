@@ -1,5 +1,5 @@
 [knot]
-id = "roba_daemon_loom_operations"
+id = "daemon_operations"
 
 [fields.start]
 strand = "daemon_config"

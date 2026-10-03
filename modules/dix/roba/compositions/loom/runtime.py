@@ -27,7 +27,6 @@ class Runtime:
         context_target: Api,
         control_discovery: Api,
         control_target: Api,
-        daemon_config: Api,
         daemon_loom: Api,
         daemon_target: Api,
         loom: Api,
@@ -39,7 +38,6 @@ class Runtime:
         self.context_target = context_target
         self.control_discovery = control_discovery
         self.control_target = control_target
-        self.daemon_config = daemon_config
         self.daemon_loom = daemon_loom
         self.daemon_target = daemon_target
         self.loom = loom
@@ -111,7 +109,7 @@ class Runtime:
         return result
 
     def _config(self, value: object) -> dict[str, object]:
-        result = self.daemon_config.require("execute")(value)
+        result = self.daemon_loom.require("materialize_config")(value)
         if not isinstance(result, dict):
             raise TypeError("ROBA daemon configuration must return a dictionary")
         return result

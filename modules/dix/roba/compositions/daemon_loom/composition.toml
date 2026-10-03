@@ -2,16 +2,23 @@
 id = "daemon_loom"
 
 [compositions.daemon_config]
-use = "dix/roba/daemon_loom_config"
+use = "dix/norn/strand"
+config = { spec = "daemon/config/strand.toml" }
 
 [compositions.connection]
-use = "dix/roba/daemon_loom_connection"
+use = "dix/norn/strand"
+config = { spec = "connection/capability/strand.toml" }
 
 [compositions.daemon_status]
-use = "dix/roba/daemon_loom_status"
+use = "dix/norn/strand"
+config = { spec = "daemon/status/strand.toml" }
+
+[compositions.roba_daemon]
+use = "dix/roba/daemon"
 
 [compositions.operations]
-use = "dix/roba/daemon_loom_operations"
+use = "dix/norn/knot"
+config = { model = "daemon/operations.knot.toml" }
 
 [compositions.loom]
 use = "dix/norn/loom"
@@ -19,3 +26,21 @@ config = { spec = "loom.toml" }
 
 [functions.execute]
 description = "Traverse the real ROBA daemon lifecycle through closed Loom references."
+
+[functions.materialize_config]
+description = "Materialize one explicit ROBA daemon configuration."
+
+[functions.materialize_connection]
+description = "Materialize one capability-carrying ROBA daemon connection."
+
+[functions.materialize_status]
+description = "Materialize one native ROBA daemon status."
+
+[functions.handle_start]
+description = "Start one explicitly configured ROBA daemon."
+
+[functions.handle_status]
+description = "Read native status from one explicitly configured ROBA daemon."
+
+[functions.handle_stop]
+description = "Stop one explicitly configured ROBA daemon and return its configuration."

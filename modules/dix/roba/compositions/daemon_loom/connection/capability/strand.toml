@@ -1,5 +1,5 @@
 [strand]
-id = "roba_daemon_loom_status"
+id = "connection"
 
 [input]
 type = "model"

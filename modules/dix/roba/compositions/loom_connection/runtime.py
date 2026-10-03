@@ -26,20 +26,18 @@ class Runtime:
         *,
         context: object,
         config: Mapping[str, object],
-        basic: Api,
-        capability: Api,
+        daemon_loom: Api,
     ) -> None:
-        self.basic = basic
-        self.capability = capability
+        self.daemon_loom = daemon_loom
 
     def execute(self, value: object) -> dict[str, object]:
         if not isinstance(value, Mapping) or any(not isinstance(key, str) for key in value):
             raise RobaLoomConnectionError("ROBA connection must be a string-keyed mapping")
         fields = frozenset(value)
         if fields == _BASIC_FIELDS:
-            result = self.basic.require("execute")(value)
+            result = self.daemon_loom.require("materialize_config")(value)
         elif fields == _CAPABILITY_FIELDS:
-            result = self.capability.require("execute")(value)
+            result = self.daemon_loom.require("materialize_connection")(value)
         else:
             raise RobaLoomConnectionError(
                 "ROBA connection fields must exactly match the basic or capability variant"
