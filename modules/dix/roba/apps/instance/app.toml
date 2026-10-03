@@ -2,7 +2,7 @@
 id = "instance"
 
 [compositions.operations]
-use = "dix/roba/instance_operations"
+use = "dix/roba/instance"
 
 [functions.create]
 description = "Create one native ROBA Instance through explicit Context access."

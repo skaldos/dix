@@ -2,7 +2,7 @@
 id = "data"
 
 [compositions.operations]
-use = "dix/roba/data_operations"
+use = "dix/roba/data"
 
 [functions.get]
 description = "Read one key through explicit Context access."

@@ -1,9 +1,0 @@
-[composition]
-id = "context_credentials_request"
-
-[compositions.strand]
-use = "dix/norn/strand"
-config = { spec = "strand.toml" }
-
-[functions.execute]
-description = "Validate a context credentials request through Norn."

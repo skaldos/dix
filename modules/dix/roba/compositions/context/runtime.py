@@ -29,10 +29,57 @@ class ControlApi(Protocol):
 class Runtime:
     """Create and discover ordinary Contexts through explicit Control authority."""
 
-    def __init__(self, *, context: CompositionRuntimeContext, config: Mapping[str, object], control: ControlApi) -> None:
+    def __init__(
+        self,
+        *,
+        context: CompositionRuntimeContext,
+        config: Mapping[str, object],
+        control: ControlApi,
+        create_request: ControlApi,
+        list_request: ControlApi,
+        credentials_request: ControlApi,
+        knot: ControlApi,
+    ) -> None:
         self.context = context
         self.config = config
         self.control = control
+        self.create_request = create_request
+        self.list_request = list_request
+        self.credentials_request = credentials_request
+        self.knot = knot
+
+    def execute(self, value: object) -> dict[str, object]:
+        result = self.knot.require("execute")(value)
+        if not isinstance(result, dict):
+            raise TypeError("Norn Knot must return a result mapping")
+        return result
+
+    def handle_create(self, value: object) -> object:
+        request = self.create_request.require("execute")(value)
+        if not isinstance(request, Mapping):
+            raise TypeError("request strand must return a mapping")
+        configured = self.set_config(request["config"])
+        if type(configured) is not bool:
+            raise TypeError("Context config set must return a boolean")
+        return self.create(context_id=request["context_id"], name=request["name"])
+
+    def handle_list(self, value: object) -> object:
+        request = self.list_request.require("execute")(value)
+        if not isinstance(request, Mapping):
+            raise TypeError("request strand must return a mapping")
+        configured = self.set_config(request["config"])
+        if type(configured) is not bool:
+            raise TypeError("Context config set must return a boolean")
+        return self.list()
+
+    def handle_credentials(self, value: object) -> object:
+        request = self.credentials_request.require("execute")(value)
+        if not isinstance(request, Mapping):
+            raise TypeError("request strand must return a mapping")
+        configured = self.set_config(request["config"])
+        if type(configured) is not bool:
+            raise TypeError("Context config set must return a boolean")
+        return self.credentials(context_id=request["context_id"])
 
     def set_config(self, values: Mapping[str, object]) -> bool:
         result = self.control.require("set")(values)

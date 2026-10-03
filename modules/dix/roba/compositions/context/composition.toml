@@ -4,6 +4,22 @@ id = "context"
 [compositions.control]
 use = "dix/roba/control"
 
+[compositions.create_request]
+use = "dix/norn/strand"
+config = { spec = "requests/create/strand.toml" }
+
+[compositions.list_request]
+use = "dix/norn/strand"
+config = { spec = "requests/list/strand.toml" }
+
+[compositions.credentials_request]
+use = "dix/norn/strand"
+config = { spec = "requests/credentials/strand.toml" }
+
+[compositions.knot]
+use = "dix/norn/knot"
+config = { model = "operations.knot.toml" }
+
 [functions.set_config]
 description = "Set the explicit daemon configuration for this Context authority."
 
@@ -15,3 +31,15 @@ description = "List live ROBA Context metadata without credentials."
 
 [functions.credentials]
 description = "Read a Context Owner from its scoped DIX credential socket."
+
+[functions.execute]
+description = "Execute explicitly known requests through owner-local Norn handlers."
+
+[functions.handle_create]
+description = "Validate and handle one context create request."
+
+[functions.handle_list]
+description = "Validate and handle one context list request."
+
+[functions.handle_credentials]
+description = "Validate and handle one context credentials request."

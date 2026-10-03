@@ -37,7 +37,7 @@ def _apis(root: Path):
         owner_scope_id="instance-test",
     ).api
     operations = compositions.create_instance(
-        CompositionInstanceSpec("operations", "dix/roba/instance_operations", {}, root),
+        CompositionInstanceSpec("operations", "dix/roba/instance", {}, root),
         owner_scope_id="instance-test",
     ).api
     app = applications.create_instance(

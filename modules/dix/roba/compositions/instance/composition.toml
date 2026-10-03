@@ -4,6 +4,22 @@ id = "instance"
 [compositions.context_access]
 use = "dix/roba/context_access"
 
+[compositions.create_request]
+use = "dix/norn/strand"
+config = { spec = "requests/create/strand.toml" }
+
+[compositions.snapshot_request]
+use = "dix/norn/strand"
+config = { spec = "requests/snapshot/strand.toml" }
+
+[compositions.delete_request]
+use = "dix/norn/strand"
+config = { spec = "requests/delete/strand.toml" }
+
+[compositions.knot]
+use = "dix/norn/knot"
+config = { model = "operations.knot.toml" }
+
 [functions.create]
 description = "Create one native Instance using explicit Context manage access."
 
@@ -12,3 +28,15 @@ description = "Read one native Instance snapshot using Instance read access."
 
 [functions.delete]
 description = "Delete one native Instance and revoke its resource grants."
+
+[functions.execute]
+description = "Execute known Instance requests through owner-local Norn handlers."
+
+[functions.handle_create]
+description = "Validate and handle one Instance create request."
+
+[functions.handle_snapshot]
+description = "Validate and handle one Instance snapshot request."
+
+[functions.handle_delete]
+description = "Validate and handle one Instance delete request."

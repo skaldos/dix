@@ -17,11 +17,62 @@ class AccessApi(Protocol):
 class Runtime:
     """Forward explicit Instance topology operations to the native ROBA Context."""
 
-    def __init__(self, *, context: CompositionRuntimeContext,
-                 config: Mapping[str, object], context_access: AccessApi) -> None:
+    def __init__(
+        self,
+        *,
+        context: CompositionRuntimeContext,
+        config: Mapping[str, object],
+        context_access: AccessApi,
+        create_request: AccessApi,
+        snapshot_request: AccessApi,
+        delete_request: AccessApi,
+        knot: AccessApi,
+    ) -> None:
         self.context = context
         self.config = config
         self.context_access = context_access
+        self.create_request = create_request
+        self.snapshot_request = snapshot_request
+        self.delete_request = delete_request
+        self.knot = knot
+
+    def execute(self, value: object) -> dict[str, object]:
+        result = self.knot.require("execute")(value)
+        if not isinstance(result, dict):
+            raise TypeError("Norn Knot must return a result mapping")
+        return result
+
+    def handle_create(self, value: object) -> object:
+        request = self.create_request.require("execute")(value)
+        if not isinstance(request, Mapping):
+            raise TypeError("request strand must return a mapping")
+        return self.create(
+            context_access=request["context_access"],
+            instance_id=request["instance_id"],
+            name=request["name"],
+            state=request["state"],
+            timeout=request["timeout"],
+        )
+
+    def handle_snapshot(self, value: object) -> object:
+        request = self.snapshot_request.require("execute")(value)
+        if not isinstance(request, Mapping):
+            raise TypeError("request strand must return a mapping")
+        return self.snapshot(
+            context_access=request["context_access"],
+            instance_id=request["instance_id"],
+            timeout=request["timeout"],
+        )
+
+    def handle_delete(self, value: object) -> object:
+        request = self.delete_request.require("execute")(value)
+        if not isinstance(request, Mapping):
+            raise TypeError("request strand must return a mapping")
+        return self.delete(
+            context_access=request["context_access"],
+            instance_id=request["instance_id"],
+            timeout=request["timeout"],
+        )
 
     def create(self, *, context_access: Mapping[str, object], instance_id: str,
                name: str = "", state: Mapping[str, object] | None = None,

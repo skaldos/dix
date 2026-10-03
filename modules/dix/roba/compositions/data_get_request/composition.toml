@@ -1,9 +1,0 @@
-[composition]
-id = "data_get_request"
-
-[compositions.strand]
-use = "dix/norn/strand"
-config = { spec = "strand.toml" }
-
-[functions.execute]
-description = "Validate a data get request through Norn."

@@ -4,6 +4,22 @@ id = "data"
 [compositions.context_access]
 use = "dix/roba/context_access"
 
+[compositions.get_request]
+use = "dix/norn/strand"
+config = { spec = "requests/get/strand.toml" }
+
+[compositions.set_request]
+use = "dix/norn/strand"
+config = { spec = "requests/set/strand.toml" }
+
+[compositions.delete_request]
+use = "dix/norn/strand"
+config = { spec = "requests/delete/strand.toml" }
+
+[compositions.knot]
+use = "dix/norn/knot"
+config = { model = "operations.knot.toml" }
+
 [functions.get]
 description = "Read exactly one Context or Instance key with explicit access."
 
@@ -12,3 +28,15 @@ description = "Write exactly one key without a preceding read."
 
 [functions.delete]
 description = "Delete exactly one key without a preceding read."
+
+[functions.execute]
+description = "Execute explicitly known requests through owner-local Norn handlers."
+
+[functions.handle_get]
+description = "Validate and handle one data get request."
+
+[functions.handle_set]
+description = "Validate and handle one data set request."
+
+[functions.handle_delete]
+description = "Validate and handle one data delete request."

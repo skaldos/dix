@@ -2,7 +2,7 @@
 id = "context"
 
 [compositions.operations]
-use = "dix/roba/context_operations"
+use = "dix/roba/context"
 
 [functions.create]
 description = "Create one ROBA Context through the DIX control authority."

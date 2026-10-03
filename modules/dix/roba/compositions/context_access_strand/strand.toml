@@ -1,8 +1,0 @@
-[strand]
-id = "context_access_strand"
-
-[input]
-type = "object"
-
-[output]
-type = "object"

@@ -1,9 +1,0 @@
-[strand]
-id = "instance_snapshot_request"
-
-[input]
-type = "model"
-model = "model.toml"
-
-[output]
-type = "object"

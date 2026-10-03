@@ -1,0 +1,9 @@
+[strand]
+id = "get"
+
+[input]
+type = "model"
+model = "model.toml"
+
+[output]
+type = "object"
