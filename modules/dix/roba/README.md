@@ -252,11 +252,15 @@ to create two fixtures. Discovery, selection, terminal reuse, lifecycle cleanup,
 result go through the public Loom `execute` function. Capability values remain in memory and are
 never printed.
 
-Start the same clean Python REPL shown above and paste this single expression:
+Start the same clean Python REPL shown above and paste this single expression. The walkthrough
+pauses before every externally relevant step. Press **Enter** to continue or enter **q** to stop;
+the `finally` block always stops a started daemon and removes the temporary graph. All diagnostic
+output is English and every token value is replaced with `<redacted>`:
 
 ```python
 exec(r'''
 from pathlib import Path
+from pprint import pprint
 from tempfile import TemporaryDirectory
 
 from roba import RobaClient
@@ -268,11 +272,44 @@ from dix.modules import first_party_module_path
 def pick(references, object_id):
     matches = [item for item in references if item["object_id"] == object_id]
     if len(matches) != 1:
-        raise RuntimeError(f"expected one {object_id!r} reference, got {len(matches)}")
+        raise RuntimeError(
+            f"expected exactly one {object_id!r} reference, got {len(matches)}"
+        )
     return matches[0]
 
 
-temporary = TemporaryDirectory(prefix="dix-roba-connect-repl-")
+def redact(value):
+    if isinstance(value, dict):
+        return {
+            key: "<redacted>" if key == "token" or key.endswith("_token") else redact(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [redact(item) for item in value]
+    return value
+
+
+def show(references):
+    if not references:
+        print("  (no references)")
+        return
+    for index, reference in enumerate(references):
+        print(
+            f"  [{index}] {reference['object_id']} — {reference['description']}"
+        )
+        pprint(redact(reference["value"]), indent=4, sort_dicts=True)
+
+
+def confirm(number, title):
+    answer = input(
+        f"\nSTEP {number:02d} — {title}\n"
+        "Press ENTER to execute, or q to stop and clean up: "
+    )
+    if answer.strip().lower() == "q":
+        raise SystemExit(0)
+
+
+temporary = TemporaryDirectory(prefix="dix-roba-control-review-")
 root = Path(temporary.name)
 registry = create_core_component_registry()
 modules = registry.require("module", ModuleComponent)
@@ -282,7 +319,7 @@ composition_created = False
 start_attempted = False
 cleanup_errors = []
 seed = {
-    "daemon_id": "connect-repl",
+    "daemon_id": "manual-review",
     "runtime_root": str(root / "runtime"),
     "logs_root": str(root / "logs"),
     "timeout": 5.0,
@@ -294,66 +331,132 @@ try:
         loaded.append(module_id)
     instance = compositions.create_instance(
         CompositionInstanceSpec("roba_loom", "dix/roba/loom", {}, root),
-        owner_scope_id="connect-repl",
+        owner_scope_id="manual-review",
     )
     composition_created = True
     execute = instance.api.require("execute")
 
-    connection = pick(execute(seed), "connection")
-    print("entry:", connection["object_id"])
-    daemon = pick(execute(connection["value"], connection["object_id"]), "daemon")
-    print("target:", daemon["object_id"])
-    connect = pick(execute(daemon["value"], daemon["object_id"]), "connect")
-    print("resolver:", connect["object_id"])
-    stopped = execute(connect["value"], connect["object_id"])
-    print("stopped offers:", [item["object_id"] for item in stopped])
+    confirm(1, "Inspect the seed and enter the Loom")
+    print("seed:")
+    pprint(seed, indent=4, sort_dicts=True)
+    references = execute(seed)
+    print("entry:", references[0]["object_id"])
+    show(references)
 
+    confirm(2, "Follow the basic connection")
+    connection = pick(references, "connection")
+    references = execute(connection["value"], connection["object_id"])
+    print("basic targets:", [item["object_id"] for item in references])
+    show(references)
+    daemon = pick(references, "daemon")
+
+    confirm(3, "Follow the daemon target")
+    references = execute(daemon["value"], daemon["object_id"])
+    print("target:", daemon["object_id"])
+    print("resolver:", references[0]["object_id"])
+    show(references)
+    daemon_connect = pick(references, "connect")
+
+    confirm(4, "Resolve the stopped daemon")
+    stopped = execute(daemon_connect["value"], daemon_connect["object_id"])
+    print("stopped offers:", [item["object_id"] for item in stopped])
+    show(stopped)
+
+    confirm(5, "Start the daemon")
     start_attempted = True
-    connection = pick(execute(pick(stopped, "start")["value"], "start"), "connection")
+    connection = pick(
+        execute(pick(stopped, "start")["value"], "start"),
+        "connection",
+    )
     token = connection["value"]["control_token"]
     print("capability:", connection["object_id"], type(token).__name__, bool(token))
+    print("capability fields:", sorted(connection["value"]))
+    show([connection])
 
+    confirm(6, "Resolve the capability connection targets")
     targets = execute(connection["value"], connection["object_id"])
     print("targets:", [item["object_id"] for item in targets])
+    show(targets)
+    daemon = pick(targets, "daemon")
+    control = pick(targets, "control")
 
+    confirm(7, "Follow the Control target")
+    control_references = execute(control["value"], control["object_id"])
+    print("control offers:", [item["object_id"] for item in control_references])
+    show(control_references)
+    control_connect = pick(control_references, "connect")
+
+    confirm(8, "Discover an empty Context inventory")
+    contexts = execute(control_connect["value"], control_connect["object_id"])
+    print("empty contexts:", contexts)
+    show(contexts)
+
+    confirm(9, "Create zeta and alpha as native test fixtures")
     environment = {
         "ROBA_RUNTIME_ROOT": seed["runtime_root"],
         "ROBA_LOGS_ROOT": seed["logs_root"],
     }
-    control_api = RobaClient(env=environment, timeout=seed["timeout"]).control(
+    control_api = RobaClient(
+        env=environment,
+        timeout=seed["timeout"],
+    ).control(
         locator=f"unix:{connection['value']['control_socket']}",
         token=token,
     )
-    control_api.context_create(context_id="zeta", name="Zeta")
-    control_api.context_create(context_id="alpha", name="Alpha")
+    zeta_created = control_api.context_create(context_id="zeta", name="Zeta")
+    alpha_created = control_api.context_create(context_id="alpha", name="Alpha")
+    print("created fixtures:", zeta_created["context_id"], alpha_created["context_id"])
 
-    control = pick(targets, "control")
-    control_connect = pick(
-        execute(control["value"], control["object_id"]),
-        "connect",
-    )
+    confirm(10, "Discover multiple Context references through Loom")
     contexts = execute(control_connect["value"], control_connect["object_id"])
     print("context refs:", [item["object_id"] for item in contexts])
     print("contexts:", [item["value"]["context_id"] for item in contexts])
+    show(contexts)
+
+    confirm(11, "Inspect one exact Context target")
     selected = contexts[0]
-    print("terminal:", execute(selected["value"], selected["object_id"]))
+    print("selected context:", selected["value"]["context_id"])
+    print("selected fields:", sorted(selected["value"]))
+    print("selected target:", selected["value"]["target"])
+    print("selected locator:", selected["value"]["context_locator"])
+    forbidden = {"owner_token", "state", "instances", "tokens", "sockets", "access"}
+    print("forbidden fields present:", sorted(forbidden & set(selected["value"])))
+    show([selected])
 
-    daemon = pick(targets, "daemon")
-    connect = pick(execute(daemon["value"], daemon["object_id"]), "connect")
-    running = execute(connect["value"], connect["object_id"])
+    confirm(12, "Follow the terminal Context target")
+    terminal = execute(selected["value"], selected["object_id"])
+    print("terminal:", terminal)
+    show(terminal)
+
+    confirm(13, "Reuse the daemon branch and inspect status")
+    daemon_connect = pick(execute(daemon["value"], daemon["object_id"]), "connect")
+    running = execute(daemon_connect["value"], daemon_connect["object_id"])
     print("running offers:", [item["object_id"] for item in running])
-    daemon_status = pick(execute(pick(running, "status")["value"], "status"), "daemon_status")
+    show(running)
+    status = pick(running, "status")
+    daemon_status = pick(execute(status["value"], status["object_id"]), "daemon_status")
     print("status:", daemon_status["object_id"], daemon_status["value"]["contexts"])
+    show([daemon_status])
 
-    connection = pick(execute(pick(running, "stop")["value"], "stop"), "connection")
+    confirm(14, "Stop the daemon and discard the capability")
+    stop = pick(running, "stop")
+    connection = pick(execute(stop["value"], stop["object_id"]), "connection")
     start_attempted = False
     print("after stop:", connection["object_id"], sorted(connection["value"]))
+    print("control token retained:", "control_token" in connection["value"])
+    show([connection])
+
+    confirm(15, "Destroy the DIX graph and temporary workspace")
 finally:
+    print("\nCLEANUP")
     if start_attempted and composition_created:
         try:
             cleanup_connection = pick(execute(seed), "connection")
             cleanup_daemon = pick(
-                execute(cleanup_connection["value"], cleanup_connection["object_id"]),
+                execute(
+                    cleanup_connection["value"],
+                    cleanup_connection["object_id"],
+                ),
                 "daemon",
             )
             cleanup_connect = pick(
@@ -363,14 +466,18 @@ finally:
             cleanup_offers = execute(
                 cleanup_connect["value"], cleanup_connect["object_id"]
             )
-            cleanup_stops = [item for item in cleanup_offers if item["object_id"] == "stop"]
+            cleanup_stops = [
+                item for item in cleanup_offers if item["object_id"] == "stop"
+            ]
             if cleanup_stops:
                 execute(cleanup_stops[0]["value"], cleanup_stops[0]["object_id"])
+                print("  daemon stopped")
         except Exception as error:
             cleanup_errors.append(error)
     if composition_created:
         try:
-            compositions.destroy_instance("connect-repl", "roba_loom")
+            compositions.destroy_instance("manual-review", "roba_loom")
+            print("  composition destroyed")
         except Exception as error:
             cleanup_errors.append(error)
     for module_id in reversed(loaded):
@@ -379,8 +486,9 @@ finally:
         except Exception as error:
             cleanup_errors.append(error)
     temporary.cleanup()
+    print("  temporary workspace removed")
     if cleanup_errors:
-        raise ExceptionGroup("ROBA connection Loom REPL cleanup failed", cleanup_errors)
+        raise ExceptionGroup("ROBA Control walkthrough cleanup failed", cleanup_errors)
 ''')
 ```
 

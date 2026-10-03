@@ -83,6 +83,7 @@ def test_bilingual_connection_loom_repl_is_identical_and_runs_without_secret_out
         [sys.executable, "-c", english],
         cwd=ROOT,
         text=True,
+        input="\n" * 15,
         capture_output=True,
         check=False,
     )
@@ -94,11 +95,19 @@ def test_bilingual_connection_loom_repl_is_identical_and_runs_without_secret_out
     assert "stopped offers: ['start']" in completed.stdout
     assert "capability: connection str True" in completed.stdout
     assert "targets: ['daemon', 'control']" in completed.stdout
+    assert "empty contexts: []" in completed.stdout
+    assert "created fixtures: zeta alpha" in completed.stdout
     assert "context refs: ['context', 'context']" in completed.stdout
     assert "contexts: ['alpha', 'zeta']" in completed.stdout
+    assert "forbidden fields present: []" in completed.stdout
     assert "terminal: []" in completed.stdout
     assert "running offers: ['status', 'stop']" in completed.stdout
     assert "status: daemon_status 2" in completed.stdout
     assert "after stop: connection ['daemon_id', 'logs_root', 'runtime_root', 'timeout']" in completed.stdout
+    assert "control token retained: False" in completed.stdout
+    assert "<redacted>" in completed.stdout
+    assert "STEP 15 — Destroy the DIX graph and temporary workspace" in completed.stdout
+    assert "composition destroyed" in completed.stdout
+    assert "temporary workspace removed" in completed.stdout
     assert "roba-control1" not in completed.stdout
     assert "roba-control1" not in completed.stderr
