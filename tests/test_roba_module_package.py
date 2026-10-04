@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import tarfile
+import tomllib
 import zipfile
 from email.parser import BytesParser
 from pathlib import Path
@@ -51,6 +52,25 @@ def test_roba_module_loads_exactly_the_reduced_composition_inventory() -> None:
     assert set(descriptor.composition_ids) == EXPECTED_COMPOSITIONS
     assert len(descriptor.composition_ids) == 11
 
+    loom_specs = list(ROBA_MODULE.rglob("loom.toml"))
+    assert loom_specs == [ROBA_MODULE / "compositions" / "loom" / "loom.toml"]
+    with loom_specs[0].open("rb") as handle:
+        loom = tomllib.load(handle)
+    assert set(loom["objects"]) == {
+        "connection",
+        "daemon",
+        "store",
+        "connect",
+        "create",
+        "delete",
+        "start",
+        "status",
+        "daemon_status",
+        "stop",
+    }
+    assert "control" not in loom["objects"]
+    assert "context" not in loom["objects"]
+
 
 def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(tmp_path: Path) -> None:
     output = tmp_path / "wheel"
@@ -72,11 +92,23 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
     assert expected_module_files <= names
     assert {
         "dix/_modules/dix/roba/compositions/loom/connection/capability/model.toml",
-        "dix/_modules/dix/roba/compositions/loom/control/target/strand.toml",
-        "dix/_modules/dix/roba/compositions/loom/context/target/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/connection/control_context/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/connection/direct_context/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/connection/instance/model.toml",
         "dix/_modules/dix/roba/compositions/loom/daemon/operations.knot.toml",
         "dix/_modules/dix/roba/compositions/loom/loom.toml",
+        "dix/_modules/dix/roba/compositions/loom/store/context/create/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/store/context/delete/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/store/instance/create/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/store/instance/delete/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/store/operations.knot.toml",
+        "dix/_modules/dix/roba/compositions/loom/store/request/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/store/target/strand.toml",
     } <= names
+    assert not {
+        "dix/_modules/dix/roba/compositions/loom/control/target/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/context/target/model.toml",
+    } & names
     assert not any("/manager/" in name or "/management/" in name for name in names)
     assert "roba" in metadata.get_all("Provides-Extra", [])
     requirements = metadata.get_all("Requires-Dist", [])

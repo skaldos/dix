@@ -115,30 +115,32 @@ before writing changed fields; it requires Read **and** Write and is not atomic.
 - Apps `daemon`, `managed`, `control`, `context`, `instance`, `data`, `token`, and
   `socket` are composed by `dix/roba/cli`. The CLI remains argument-based;
   `--value_json` encodes one data value and `--state_json` one initial Instance object.
-- `dix/roba/loom` is the only ROBA Loom entry. It combines the daemon lifecycle and
-  Control discovery branches while delegating lifecycle effects to `dix/roba/daemon`.
+- `dix/roba/loom` is the only ROBA Loom entry. It combines daemon lifecycle with one
+  recursive native Store: Control authority resolves Contexts, direct Context authority resolves
+  Instances, and all children remain sparse reusable connections.
 
 The modeled State composition still accepts exactly one of `context_id` (Owner from the
 DIX registry) or explicit `access`, plus a relative owner-local model path. Direct
 State access also accepts tokenless sockets, but its full-model `set` needs Read.
 
-## Follow the single ROBA Loom in a Python REPL
+## Follow the recursive ROBA Store in a Python REPL
 
 <!-- ROBA_CONNECTION_LOOM_REPL -->
 
-`dix/roba/loom` is the single in-process ROBA Loom entry. A basic
-connection offers only `daemon`; a running capability connection offers `daemon` and `control`.
-Following `control -> connect` discovers the currently visible Contexts and returns one closed
-`context` reference per Context, sorted by `context_id`. The native Control API below is used only
-to create two fixtures. Discovery, selection, terminal reuse, lifecycle cleanup, and every printed
-result go through the public Loom `execute` function. Capability values remain in memory and are
-never printed.
+`dix/roba/loom` is the single in-process ROBA Loom entry. A basic connection offers only
+`daemon`; a running capability connection offers `daemon` and `store`. Every Store-capable
+connection follows the same rhythm: `connection -> store -> connect`. Control authority resolves
+native Context Stores, while direct Context authority resolves native Instance Stores. Existing
+children are returned as `connection` references; `create` and `delete` remain separate effects.
+The walkthrough uses only the public Loom `execute` function and the closed
+`object_id`/`description`/`value` reference contract. It imports no ROBA client class and prints no
+credential value.
 
-Start a clean Python REPL with `uv run --frozen --extra roba --extra dev python` and paste
-this single expression. The walkthrough pauses before every externally relevant step. Press
-**Enter** to continue or enter **q** to stop; the `finally` block always stops a started daemon
-and removes the temporary graph. All diagnostic output is English and every token value is
-replaced with `<redacted>`:
+Start a clean Python REPL with `uv run --frozen --extra roba --extra dev python` and paste this
+single expression. The walkthrough pauses before every externally relevant step. Press **Enter**
+to continue or enter **q** to stop; the `finally` block always stops a started daemon and removes
+the temporary graph. All diagnostic output is English and every token value is replaced with
+`<redacted>`:
 
 ```python
 exec(r'''
@@ -146,7 +148,6 @@ from pathlib import Path
 from pprint import pprint
 from tempfile import TemporaryDirectory
 
-from roba import RobaClient
 from dix.core import CompositionComponent, ModuleComponent, create_core_component_registry
 from dix.core.composition import CompositionInstanceSpec
 from dix.modules import first_party_module_path
@@ -173,13 +174,8 @@ def redact(value):
 
 
 def show(references):
-    if not references:
-        print("  (no references)")
-        return
     for index, reference in enumerate(references):
-        print(
-            f"  [{index}] {reference['object_id']} — {reference['description']}"
-        )
+        print(f"  [{index}] {reference['object_id']} — {reference['description']}")
         pprint(redact(reference["value"]), indent=4, sort_dicts=True)
 
 
@@ -192,7 +188,7 @@ def confirm(number, title):
         raise SystemExit(0)
 
 
-temporary = TemporaryDirectory(prefix="dix-roba-control-review-")
+temporary = TemporaryDirectory(prefix="dix-roba-store-review-")
 root = Path(temporary.name)
 registry = create_core_component_registry()
 modules = registry.require("module", ModuleComponent)
@@ -219,109 +215,102 @@ try:
     composition_created = True
     execute = instance.api.require("execute")
 
-    confirm(1, "Inspect the seed and enter the Loom")
-    print("seed:")
-    pprint(seed, indent=4, sort_dicts=True)
-    references = execute(seed)
-    print("entry:", references[0]["object_id"])
-    show(references)
+    confirm(1, "Enter the Loom through one basic connection")
+    connection = pick(execute(seed), "connection")
+    print("entry:", connection["object_id"])
+    show([connection])
 
-    confirm(2, "Follow the basic connection")
-    connection = pick(references, "connection")
-    references = execute(connection["value"], connection["object_id"])
-    print("basic targets:", [item["object_id"] for item in references])
-    show(references)
-    daemon = pick(references, "daemon")
-
-    confirm(3, "Follow the daemon target")
-    references = execute(daemon["value"], daemon["object_id"])
-    print("target:", daemon["object_id"])
-    print("resolver:", references[0]["object_id"])
-    show(references)
-    daemon_connect = pick(references, "connect")
-
-    confirm(4, "Resolve the stopped daemon")
+    confirm(2, "Select and connect the daemon target")
+    daemon = pick(execute(connection["value"], connection["object_id"]), "daemon")
+    daemon_connect = pick(execute(daemon["value"], daemon["object_id"]), "connect")
     stopped = execute(daemon_connect["value"], daemon_connect["object_id"])
     print("stopped offers:", [item["object_id"] for item in stopped])
     show(stopped)
 
-    confirm(5, "Start the daemon")
+    confirm(3, "Start the daemon and receive its capability connection")
     start_attempted = True
-    connection = pick(
-        execute(pick(stopped, "start")["value"], "start"),
-        "connection",
-    )
-    token = connection["value"]["control_token"]
-    print("capability:", connection["object_id"], type(token).__name__, bool(token))
-    print("capability fields:", sorted(connection["value"]))
-    show([connection])
+    capability = pick(execute(pick(stopped, "start")["value"], "start"), "connection")
+    print("capability fields:", sorted(capability["value"]))
+    show([capability])
 
-    confirm(6, "Resolve the capability connection targets")
-    targets = execute(connection["value"], connection["object_id"])
+    confirm(4, "Select the recursive Store from the capability connection")
+    targets = execute(capability["value"], capability["object_id"])
     print("targets:", [item["object_id"] for item in targets])
-    show(targets)
     daemon = pick(targets, "daemon")
-    control = pick(targets, "control")
+    store = pick(targets, "store")
+    store_connect = pick(execute(store["value"], store["object_id"]), "connect")
 
-    confirm(7, "Follow the Control target")
-    control_references = execute(control["value"], control["object_id"])
-    print("control offers:", [item["object_id"] for item in control_references])
-    show(control_references)
-    control_connect = pick(control_references, "connect")
-
-    confirm(8, "Discover an empty Context inventory")
-    contexts = execute(control_connect["value"], control_connect["object_id"])
-    print("empty contexts:", contexts)
+    confirm(5, "Discover an empty Context Store and its create request")
+    contexts = execute(store_connect["value"], store_connect["object_id"])
+    print("context inventory:", [item["object_id"] for item in contexts])
     show(contexts)
 
-    confirm(9, "Create zeta and alpha as native test fixtures")
-    environment = {
-        "ROBA_RUNTIME_ROOT": seed["runtime_root"],
-        "ROBA_LOGS_ROOT": seed["logs_root"],
-    }
-    control_api = RobaClient(
-        env=environment,
-        timeout=seed["timeout"],
-    ).control(
-        locator=f"unix:{connection['value']['control_socket']}",
-        token=token,
+    confirm(6, "Fill and execute the Context create request")
+    context_request = dict(pick(contexts, "create")["value"])
+    context_request.update(context_id="project", name="Project")
+    context = pick(execute(context_request, "create"), "connection")
+    print("context result fields:", sorted(context["value"]))
+    show([context])
+
+    confirm(7, "Select the Store from the direct Context connection")
+    context_store = pick(execute(context["value"], context["object_id"]), "store")
+    context_connect = pick(
+        execute(context_store["value"], context_store["object_id"]), "connect"
     )
-    zeta_created = control_api.context_create(context_id="zeta", name="Zeta")
-    alpha_created = control_api.context_create(context_id="alpha", name="Alpha")
-    print("created fixtures:", zeta_created["context_id"], alpha_created["context_id"])
+    instances = execute(context_connect["value"], context_connect["object_id"])
+    print("instance inventory:", [item["object_id"] for item in instances])
+    show(instances)
 
-    confirm(10, "Discover multiple Context references through Loom")
-    contexts = execute(control_connect["value"], control_connect["object_id"])
-    print("context refs:", [item["object_id"] for item in contexts])
-    print("contexts:", [item["value"]["context_id"] for item in contexts])
+    confirm(8, "Fill and execute the Instance create request")
+    instance_request = dict(pick(instances, "create")["value"])
+    instance_request.update(instance_id="work", name="Work", state={"position": 1})
+    child = pick(execute(instance_request, "create"), "connection")
+    print("instance result fields:", sorted(child["value"]))
+    show([child])
+
+    confirm(9, "Resolve and execute Instance delete")
+    child_store = pick(execute(child["value"], child["object_id"]), "store")
+    child_connect = pick(execute(child_store["value"], child_store["object_id"]), "connect")
+    instance_delete = pick(
+        execute(child_connect["value"], child_connect["object_id"]), "delete"
+    )
+    context = pick(execute(instance_delete["value"], "delete"), "connection")
+    print("instance delete parent fields:", sorted(context["value"]))
+    show([context])
+
+    confirm(10, "Rediscover the Context through the Control-authorized Store")
+    contexts = execute(store_connect["value"], store_connect["object_id"])
+    selected = next(
+        item
+        for item in contexts
+        if item["object_id"] == "connection"
+        and item["value"].get("context_id") == "project"
+    )
+    print("context inventory:", [item["object_id"] for item in contexts])
     show(contexts)
 
-    confirm(11, "Inspect one exact Context target")
-    selected = contexts[0]
-    print("selected context:", selected["value"]["context_id"])
-    print("selected fields:", sorted(selected["value"]))
-    print("selected target:", selected["value"]["target"])
-    print("selected locator:", selected["value"]["context_locator"])
-    forbidden = {"owner_token", "state", "instances", "tokens", "sockets", "access"}
-    print("forbidden fields present:", sorted(forbidden & set(selected["value"])))
-    show([selected])
+    confirm(11, "Resolve and execute Context delete")
+    selected_store = pick(execute(selected["value"], selected["object_id"]), "store")
+    selected_connect = pick(
+        execute(selected_store["value"], selected_store["object_id"]), "connect"
+    )
+    context_delete = pick(
+        execute(selected_connect["value"], selected_connect["object_id"]), "delete"
+    )
+    capability = pick(execute(context_delete["value"], "delete"), "connection")
+    print("context delete parent fields:", sorted(capability["value"]))
+    show([capability])
 
-    confirm(12, "Follow the terminal Context target")
-    terminal = execute(selected["value"], selected["object_id"])
-    print("terminal:", terminal)
-    show(terminal)
-
-    confirm(13, "Reuse the daemon branch and inspect status")
+    confirm(12, "Reuse the daemon branch and inspect status")
     daemon_connect = pick(execute(daemon["value"], daemon["object_id"]), "connect")
     running = execute(daemon_connect["value"], daemon_connect["object_id"])
     print("running offers:", [item["object_id"] for item in running])
-    show(running)
     status = pick(running, "status")
-    daemon_status = pick(execute(status["value"], status["object_id"]), "daemon_status")
-    print("status:", daemon_status["object_id"], daemon_status["value"]["contexts"])
-    show([daemon_status])
+    status_result = pick(execute(status["value"], status["object_id"]), "daemon_status")
+    print("status:", status_result["object_id"], status_result["value"]["contexts"])
+    show([status_result])
 
-    confirm(14, "Stop the daemon and discard the capability")
+    confirm(13, "Stop the daemon and discard its capability")
     stop = pick(running, "stop")
     connection = pick(execute(stop["value"], stop["object_id"]), "connection")
     start_attempted = False
@@ -329,29 +318,22 @@ try:
     print("control token retained:", "control_token" in connection["value"])
     show([connection])
 
-    confirm(15, "Destroy the DIX graph and temporary workspace")
+    confirm(14, "Destroy the DIX graph and temporary workspace")
 finally:
     print("\nCLEANUP")
     if start_attempted and composition_created:
         try:
             cleanup_connection = pick(execute(seed), "connection")
             cleanup_daemon = pick(
-                execute(
-                    cleanup_connection["value"],
-                    cleanup_connection["object_id"],
-                ),
+                execute(cleanup_connection["value"], cleanup_connection["object_id"]),
                 "daemon",
             )
             cleanup_connect = pick(
                 execute(cleanup_daemon["value"], cleanup_daemon["object_id"]),
                 "connect",
             )
-            cleanup_offers = execute(
-                cleanup_connect["value"], cleanup_connect["object_id"]
-            )
-            cleanup_stops = [
-                item for item in cleanup_offers if item["object_id"] == "stop"
-            ]
+            cleanup_offers = execute(cleanup_connect["value"], cleanup_connect["object_id"])
+            cleanup_stops = [item for item in cleanup_offers if item["object_id"] == "stop"]
             if cleanup_stops:
                 execute(cleanup_stops[0]["value"], cleanup_stops[0]["object_id"])
                 print("  daemon stopped")
@@ -371,15 +353,16 @@ finally:
     temporary.cleanup()
     print("  temporary workspace removed")
     if cleanup_errors:
-        raise ExceptionGroup("ROBA Control walkthrough cleanup failed", cleanup_errors)
+        raise ExceptionGroup("ROBA Store walkthrough cleanup failed", cleanup_errors)
 ''')
 ```
 
-The two native `context_create` calls are fixture setup, not exposed Loom operations. Loom projects
-only public Context metadata into exact Context target values. No owner token, Context state,
-instance inventory, token inventory, or socket inventory is exposed. `context` is terminal in this
-slice. Invalid, unreachable, or stale Control authority raises the provider error instead of being
-reported as an empty Context inventory.
+Context Create returns the one-time native owner capability as an exact direct Context connection;
+it does not create `dix.control`, a registry Instance, or a credential socket. Instance Create
+returns the same direct parent fields plus `instance_id`. Successful deletes return only their
+canonical surviving parent connection. Inventory, effects, authority errors, collisions, and stale
+references are evaluated by the provider again at the selected step; a forbidden request is never
+reported as an empty inventory or a missing Store.
 
 ## Boundaries
 

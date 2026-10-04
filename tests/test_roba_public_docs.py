@@ -52,30 +52,28 @@ def test_bilingual_roba_loom_repl_is_identical_and_runs_without_secret_output() 
         [sys.executable, "-c", english],
         cwd=ROOT,
         text=True,
-        input="\n" * 15,
+        input="\n" * 14,
         capture_output=True,
         check=False,
     )
 
     assert completed.returncode == 0, completed.stderr
     assert "entry: connection" in completed.stdout
-    assert "target: daemon" in completed.stdout
-    assert "resolver: connect" in completed.stdout
     assert "stopped offers: ['start']" in completed.stdout
-    assert "capability: connection str True" in completed.stdout
-    assert "targets: ['daemon', 'control']" in completed.stdout
-    assert "empty contexts: []" in completed.stdout
-    assert "created fixtures: zeta alpha" in completed.stdout
-    assert "context refs: ['context', 'context']" in completed.stdout
-    assert "contexts: ['alpha', 'zeta']" in completed.stdout
-    assert "forbidden fields present: []" in completed.stdout
-    assert "terminal: []" in completed.stdout
+    assert "targets: ['daemon', 'store']" in completed.stdout
+    assert "context inventory: ['create']" in completed.stdout
+    assert "context result fields: ['context_id', 'context_locator', 'timeout', 'token']" in completed.stdout
+    assert "instance inventory: ['create']" in completed.stdout
+    assert "instance result fields: ['context_id', 'context_locator', 'instance_id', 'timeout', 'token']" in completed.stdout
+    assert "instance delete parent fields: ['context_id', 'context_locator', 'timeout', 'token']" in completed.stdout
+    assert "context inventory: ['connection', 'create']" in completed.stdout
+    assert "context delete parent fields: ['control_socket', 'control_token', 'daemon_id', 'daemon_socket', 'logs_root', 'pid', 'runtime_root', 'timeout']" in completed.stdout
     assert "running offers: ['status', 'stop']" in completed.stdout
-    assert "status: daemon_status 2" in completed.stdout
+    assert "status: daemon_status 0" in completed.stdout
     assert "after stop: connection ['daemon_id', 'logs_root', 'runtime_root', 'timeout']" in completed.stdout
     assert "control token retained: False" in completed.stdout
     assert "<redacted>" in completed.stdout
-    assert "STEP 15 — Destroy the DIX graph and temporary workspace" in completed.stdout
+    assert "STEP 14 — Destroy the DIX graph and temporary workspace" in completed.stdout
     assert "composition destroyed" in completed.stdout
     assert "temporary workspace removed" in completed.stdout
     assert "roba-control1" not in completed.stdout

@@ -121,38 +121,74 @@ def main() -> int:
                 targets = connection_execute(
                     connection_ref["value"], connection_ref["object_id"]
                 )
-                assert [item["object_id"] for item in targets] == ["daemon", "control"]
-                capability = connection_ref["value"]
-                control = roba.RobaClient(
-                    env={
-                        "ROBA_RUNTIME_ROOT": connection_config["runtime_root"],
-                        "ROBA_LOGS_ROOT": connection_config["logs_root"],
-                    },
-                    timeout=connection_config["timeout"],
-                ).control(
-                    locator=f"unix:{capability['control_socket']}",
-                    token=capability["control_token"],
+                assert [item["object_id"] for item in targets] == ["daemon", "store"]
+                store_ref = next(
+                    item for item in targets if item["object_id"] == "store"
                 )
-                control.context_create(context_id="zeta", name="Zeta")
-                control.context_create(context_id="alpha", name="Alpha")
-                control_ref = next(
-                    item for item in targets if item["object_id"] == "control"
-                )
-                control_connect = connection_execute(
-                    control_ref["value"], control_ref["object_id"]
+                store_connect = connection_execute(
+                    store_ref["value"], store_ref["object_id"]
                 )[0]
                 context_refs = connection_execute(
-                    control_connect["value"], control_connect["object_id"]
+                    store_connect["value"], store_connect["object_id"]
                 )
-                assert [item["object_id"] for item in context_refs] == [
-                    "context", "context",
-                ]
-                assert [item["value"]["context_id"] for item in context_refs] == [
-                    "alpha", "zeta",
-                ]
-                assert connection_execute(
-                    context_refs[0]["value"], context_refs[0]["object_id"]
-                ) == []
+                assert [item["object_id"] for item in context_refs] == ["create"]
+                context_request = dict(context_refs[0]["value"])
+                context_request.update(context_id="store", name="Store")
+                context_connection = connection_execute(context_request, "create")[0]
+                assert set(context_connection["value"]) == {
+                    "context_id", "context_locator", "token", "timeout",
+                }
+                context_store = next(
+                    item for item in connection_execute(
+                        context_connection["value"], context_connection["object_id"]
+                    ) if item["object_id"] == "store"
+                )
+                context_connect = connection_execute(
+                    context_store["value"], context_store["object_id"]
+                )[0]
+                instance_refs = connection_execute(
+                    context_connect["value"], context_connect["object_id"]
+                )
+                assert [item["object_id"] for item in instance_refs] == ["create"]
+                instance_request = dict(instance_refs[0]["value"])
+                instance_request.update(instance_id="work", name="Work", state={"wheel": True})
+                instance_connection = connection_execute(instance_request, "create")[0]
+                instance_store = next(
+                    item for item in connection_execute(
+                        instance_connection["value"], instance_connection["object_id"]
+                    ) if item["object_id"] == "store"
+                )
+                instance_connect = connection_execute(
+                    instance_store["value"], instance_store["object_id"]
+                )[0]
+                instance_delete = connection_execute(
+                    instance_connect["value"], instance_connect["object_id"]
+                )[0]
+                assert connection_execute(instance_delete["value"], "delete")[0][
+                    "value"
+                ] == context_connection["value"]
+                context_refs = connection_execute(
+                    store_connect["value"], store_connect["object_id"]
+                )
+                selected_context = next(
+                    item for item in context_refs
+                    if item["object_id"] == "connection"
+                    and item["value"]["context_id"] == "store"
+                )
+                selected_store = next(
+                    item for item in connection_execute(
+                        selected_context["value"], selected_context["object_id"]
+                    ) if item["object_id"] == "store"
+                )
+                selected_connect = connection_execute(
+                    selected_store["value"], selected_store["object_id"]
+                )[0]
+                context_delete = connection_execute(
+                    selected_connect["value"], selected_connect["object_id"]
+                )[0]
+                assert connection_execute(context_delete["value"], "delete")[0][
+                    "value"
+                ] == connection_ref["value"]
                 daemon_ref = next(
                     item for item in targets if item["object_id"] == "daemon"
                 )
