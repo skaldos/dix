@@ -87,6 +87,22 @@ class Runtime:
                  timeout: float = 5.0) -> dict[str, object]:
         return self._client(context_access, timeout).instance_snapshot(instance_id=instance_id)
 
+    def list(
+        self,
+        *,
+        context_access: Mapping[str, object],
+        timeout: float = 5.0,
+    ) -> list[dict[str, object]]:
+        """List the real Instance topology visible to this Context principal."""
+        snapshot = self._client(context_access, timeout).snapshot()
+        instances = snapshot.get("instances")
+        if not isinstance(instances, Mapping) or any(
+            not isinstance(instance_id, str) or not isinstance(value, Mapping)
+            for instance_id, value in instances.items()
+        ):
+            raise TypeError("ROBA Context snapshot must contain an Instance mapping")
+        return [dict(instances[instance_id]) for instance_id in sorted(instances)]
+
     def delete(self, *, context_access: Mapping[str, object], instance_id: str,
                timeout: float = 5.0) -> dict[str, object]:
         return self._client(context_access, timeout).instance_delete(instance_id=instance_id)

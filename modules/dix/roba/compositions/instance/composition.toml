@@ -26,6 +26,9 @@ description = "Create one native Instance using explicit Context manage access."
 [functions.snapshot]
 description = "Read one native Instance snapshot using Instance read access."
 
+[functions.list]
+description = "List native Instances visible through explicit Context read access."
+
 [functions.delete]
 description = "Delete one native Instance and revoke its resource grants."
 

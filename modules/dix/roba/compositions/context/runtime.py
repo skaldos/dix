@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from typing import Protocol
 
 from roba import ContextApi, ResourceNotFound, RobaClient, create_context, principal_socket
+from roba.transport import validate_timeout
 
 from dix.core.composition import CompositionRuntimeContext
 
@@ -187,6 +188,62 @@ class Runtime:
             "credential_socket_id": context_id,
         }
 
+    def native_list(
+        self,
+        *,
+        control_locator: str,
+        control_token: str,
+        environment: Mapping[str, str] | None = None,
+        timeout: float = 5.0,
+    ) -> list[dict[str, object]]:
+        """List native Context topology through only the supplied Control access."""
+        result = self._native_control(
+            control_locator=control_locator,
+            control_token=control_token,
+            environment=environment,
+            timeout=timeout,
+        ).contexts()
+        return sorted((dict(item) for item in result), key=lambda item: item["id"])
+
+    def native_create(
+        self,
+        *,
+        control_locator: str,
+        control_token: str,
+        context_id: str,
+        name: str = "",
+        environment: Mapping[str, str] | None = None,
+        timeout: float = 5.0,
+    ) -> dict[str, object]:
+        """Create one native Context without touching the DIX control registry."""
+        return dict(
+            self._native_control(
+                control_locator=control_locator,
+                control_token=control_token,
+                environment=environment,
+                timeout=timeout,
+            ).context_create(context_id=context_id, name=name or None)
+        )
+
+    def native_delete(
+        self,
+        *,
+        control_locator: str,
+        control_token: str,
+        context_id: str,
+        environment: Mapping[str, str] | None = None,
+        timeout: float = 5.0,
+    ) -> dict[str, object]:
+        """Delete one native Context without touching the DIX control registry."""
+        return dict(
+            self._native_control(
+                control_locator=control_locator,
+                control_token=control_token,
+                environment=environment,
+                timeout=timeout,
+            ).context_delete(context_id=context_id)
+        )
+
     def credentials(self, context_id: str) -> dict[str, object]:
         """Read one Context credential through its scoped credential socket."""
         values = self._values()
@@ -201,6 +258,29 @@ class Runtime:
             "context_locator": _state_string(credential_socket.get("context_locator"), "context_locator"),
             "owner_token": _state_string(credential_socket.get("owner_token"), "owner_token"),
         }
+
+    @staticmethod
+    def _native_control(
+        *,
+        control_locator: str,
+        control_token: str,
+        environment: Mapping[str, str] | None,
+        timeout: float,
+    ):
+        locator = _required_string(control_locator, "control_locator")
+        token = _required_string(control_token, "control_token")
+        if environment is not None and (
+            not isinstance(environment, Mapping)
+            or any(
+                not isinstance(key, str) or not isinstance(value, str)
+                for key, value in environment.items()
+            )
+        ):
+            raise TypeError("environment must be a string mapping")
+        return RobaClient(
+            env={} if environment is None else dict(environment),
+            timeout=validate_timeout(timeout),
+        ).control(locator=locator, token=token)
 
     def _values(self) -> Mapping[str, object]:
         values = self.control.require("get")()

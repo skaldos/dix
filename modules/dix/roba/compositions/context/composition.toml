@@ -29,6 +29,15 @@ description = "Create one Context and publish its Owner in the DIX control regis
 [functions.list]
 description = "List live ROBA Context metadata without credentials."
 
+[functions.native_list]
+description = "List live ROBA Context metadata through explicit Control authority."
+
+[functions.native_create]
+description = "Create one native ROBA Context without DIX registry side effects."
+
+[functions.native_delete]
+description = "Delete one native ROBA Context without DIX registry side effects."
+
 [functions.credentials]
 description = "Read a Context Owner from its scoped DIX credential socket."
 
