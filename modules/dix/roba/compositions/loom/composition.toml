@@ -85,6 +85,10 @@ config = { model = "routing.knot.toml" }
 use = "dix/norn/knot"
 config = { model = "daemon/operations.knot.toml" }
 
+[compositions.store_operations]
+use = "dix/norn/knot"
+config = { model = "store/operations.knot.toml" }
+
 [compositions.object_reference]
 use = "dix/norn/object_reference"
 
@@ -118,6 +122,18 @@ description = "Read native status from one explicitly configured ROBA daemon."
 
 [functions.handle_stop]
 description = "Stop one explicitly configured ROBA daemon and return its configuration."
+
+[functions.handle_context_create]
+description = "Create one native Context Store through explicit Control authority."
+
+[functions.handle_context_delete]
+description = "Delete one native Context Store through explicit Control authority."
+
+[functions.handle_instance_create]
+description = "Create one native Instance Store through explicit Context authority."
+
+[functions.handle_instance_delete]
+description = "Delete one native Instance Store through explicit Context authority."
 
 [functions.materialize_connection]
 description = "Materialize one exact provider-local ROBA connection variant."

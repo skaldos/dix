@@ -132,6 +132,10 @@ def test_roba_loom_exposes_only_recursive_store_surface(tmp_path: Path) -> None:
         "discover_instances",
         "execute",
         "handle_daemon",
+        "handle_context_create",
+        "handle_context_delete",
+        "handle_instance_create",
+        "handle_instance_delete",
         "handle_start",
         "handle_status",
         "handle_stop",
@@ -182,8 +186,16 @@ def test_capability_offers_daemon_and_store_without_reduction(tmp_path: Path) ->
     assert not Path(str(capability["runtime_root"])).exists()
 
 
-@pytest.mark.parametrize("connection", [_control_context, _instance_connection])
-def test_selected_store_connection_offers_only_delete(tmp_path: Path, connection) -> None:
+@pytest.mark.parametrize(
+    ("connection", "materializer"),
+    [
+        (_control_context, "materialize_context_delete_request"),
+        (_instance_connection, "materialize_instance_delete_request"),
+    ],
+)
+def test_selected_store_connection_offers_only_delete(
+    tmp_path: Path, connection, materializer: str
+) -> None:
     _modules, _compositions, instance = _graph(tmp_path)
     execute = instance.api.require("execute")
     value = connection(tmp_path)
@@ -194,7 +206,7 @@ def test_selected_store_connection_offers_only_delete(tmp_path: Path, connection
     offers = execute(connect["value"], "connect")
     assert [item["object_id"] for item in offers] == ["delete"]
     assert offers[0]["value"] == value
-    assert execute(offers[0]["value"], "delete") == []
+    assert instance.api.require(materializer)(offers[0]["value"]) == value
 
 
 def test_basic_connection_cannot_force_store_target(tmp_path: Path) -> None:
@@ -380,6 +392,130 @@ def test_real_store_discovery_traverses_contexts_and_instances(tmp_path: Path) -
             _cleanup(config)
 
 
+def test_real_store_lifecycle_returns_only_canonical_child_and_parent_connections(
+    tmp_path: Path,
+) -> None:
+    from roba import ResourceNotFound, RobaClient, TransportError, principal_socket
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    with TemporaryDirectory(prefix="dix-store-life-") as raw:
+        config = _config(Path(raw), "store-life")
+        try:
+            capability = _start_capability(execute, config)
+            control_connect = _to_store_connect(execute, capability)
+            context_create = _select(execute(control_connect["value"], "connect"), "create")
+            context_request = {
+                **context_create["value"],
+                "context_id": "project",
+                "name": "Project",
+            }
+            context_result = execute(context_request, "create")
+            direct = _select(context_result, "connection")["value"]
+            assert set(direct) == {
+                "context_id", "context_locator", "token", "timeout"
+            }
+            assert direct["context_id"] == "project"
+            assert str(direct["context_locator"]).startswith("unix:")
+            assert isinstance(direct["token"], str) and direct["token"]
+            assert not principal_socket(
+                "store-life", "dix.control", "project", _environment(config)
+            ).exists()
+            assert not (
+                Path(str(config["runtime_root"]))
+                / "daemons"
+                / "store-life"
+                / "contexts"
+                / "dix.control"
+            ).exists()
+            with pytest.raises(TransportError, match="409"):
+                execute(context_request, "create")
+
+            owner = RobaClient(env={}, timeout=5.0).context(
+                locator=str(direct["context_locator"]),
+                token=str(direct["token"]),
+            )
+            reader = owner.token_create(token_id="reader", read=["context"])
+            reader_connection = {**direct, "token": str(reader["token"])}
+            denied_create = _select(
+                execute(
+                    _to_store_connect(execute, reader_connection)["value"],
+                    "connect",
+                ),
+                "create",
+            )
+            with pytest.raises(TransportError, match="403"):
+                execute(
+                    {
+                        **denied_create["value"],
+                        "instance_id": "denied",
+                        "name": "Denied",
+                    },
+                    "create",
+                )
+
+            context_connect = _to_store_connect(execute, direct)
+            instance_create = _select(execute(context_connect["value"], "connect"), "create")
+            instance_request = {
+                **instance_create["value"],
+                "instance_id": "work",
+                "name": "Work",
+                "state": {"position": 1},
+            }
+            instance_result = execute(instance_request, "create")
+            child = _select(instance_result, "connection")["value"]
+            assert child == {**direct, "instance_id": "work"}
+            with pytest.raises(TransportError, match="409"):
+                execute(instance_request, "create")
+
+            stale_created = execute(
+                {
+                    **instance_create["value"],
+                    "instance_id": "externally-deleted",
+                    "name": "Externally deleted",
+                },
+                "create",
+            )
+            stale_child = _select(stale_created, "connection")["value"]
+            stale_delete = _select(
+                execute(
+                    _to_store_connect(execute, stale_child)["value"],
+                    "connect",
+                ),
+                "delete",
+            )
+            owner.instance_delete(instance_id="externally-deleted")
+            with pytest.raises(ResourceNotFound, match="instance not found"):
+                execute(stale_delete["value"], "delete")
+
+            instance_connect = _to_store_connect(execute, child)
+            instance_delete = _select(execute(instance_connect["value"], "connect"), "delete")
+            parent = _select(execute(instance_delete["value"], "delete"), "connection")
+            assert parent["value"] == direct
+            with pytest.raises(ResourceNotFound, match="instance not found"):
+                execute(instance_delete["value"], "delete")
+
+            contexts = execute(control_connect["value"], "connect")
+            selected = next(
+                item for item in contexts
+                if item["object_id"] == "connection"
+                and item["value"]["context_id"] == "project"
+            )
+            context_delete = _select(
+                execute(
+                    _to_store_connect(execute, selected["value"])["value"],
+                    "connect",
+                ),
+                "delete",
+            )
+            root = _select(execute(context_delete["value"], "delete"), "connection")
+            assert root["value"] == capability
+            with pytest.raises(ResourceNotFound, match="context not found"):
+                execute(context_delete["value"], "delete")
+        finally:
+            _cleanup(config)
+
+
 def test_store_discovery_preserves_invalid_and_stale_authority(tmp_path: Path) -> None:
     from roba import TransportError
 
@@ -466,6 +602,6 @@ def test_domain_blind_consumer_uses_only_closed_store_references(tmp_path: Path)
         connect = _select(execute(store["value"], "store"), "connect")
         children = execute(connect["value"], "connect")
         assert [item["object_id"] for item in children] == ["create"]
-        assert execute(children[0]["value"], "create") == []
+        assert tuple(children[0]) == ("object_id", "description", "value")
     finally:
         _cleanup(config)

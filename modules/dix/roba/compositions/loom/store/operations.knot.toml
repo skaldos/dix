@@ -1,0 +1,18 @@
+[knot]
+id = "store_operations"
+
+[fields.context_create]
+strand = "context_create_request"
+handler = "handle_context_create"
+
+[fields.context_delete]
+strand = "context_delete_request"
+handler = "handle_context_delete"
+
+[fields.instance_create]
+strand = "instance_create_request"
+handler = "handle_instance_create"
+
+[fields.instance_delete]
+strand = "instance_delete_request"
+handler = "handle_instance_delete"

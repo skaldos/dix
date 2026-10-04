@@ -112,6 +112,7 @@ class Runtime:
         roba_instance: Api,
         routing: Api,
         store: Api,
+        store_operations: Api,
         store_target: Api,
         target: Api,
     ) -> None:
@@ -133,6 +134,7 @@ class Runtime:
         self.roba_daemon = roba_daemon
         self.roba_instance = roba_instance
         self.routing = routing
+        self.store_operations = store_operations
         self.store_target = store_target
         self.target = target
 
@@ -184,11 +186,35 @@ class Runtime:
                 return self._daemon_offers(target)
             return self._store_offers(target)
         if object_id == "create":
-            self._materialize_create_request(value)
-            return []
+            request = self._materialize_create_request(value)
+            field = (
+                "context_create"
+                if frozenset(request) == _CONTEXT_CREATE_FIELDS
+                else "instance_create"
+            )
+            connection = self._store_effect(field, request)
+            return [
+                self._reference(
+                    "connection",
+                    "Use the newly created native ROBA Store.",
+                    connection,
+                )
+            ]
         if object_id == "delete":
-            self._materialize_delete_request(value)
-            return []
+            request = self._materialize_delete_request(value)
+            field = (
+                "context_delete"
+                if frozenset(request) == _CONTROL_CONTEXT_FIELDS
+                else "instance_delete"
+            )
+            connection = self._store_effect(field, request)
+            return [
+                self._reference(
+                    "connection",
+                    "Use the surviving parent ROBA Store.",
+                    connection,
+                )
+            ]
         if object_id in {"start", "status", "stop"}:
             request = self._request(value)
             running = self._running(request)
@@ -258,6 +284,91 @@ class Runtime:
         if not isinstance(stopped, Mapping):
             raise TypeError("ROBA daemon stop must return a mapping")
         return request
+
+    def handle_context_create(self, value: object) -> dict[str, object]:
+        request = self.materialize_context_create_request(value)
+        created = self.roba_context.require("native_create")(
+            control_locator=f"unix:{_metadata_string(request, 'control_socket')}",
+            control_token=_metadata_string(request, "control_token"),
+            context_id=_metadata_string(request, "context_id"),
+            name=_optional_string(request, "name"),
+            environment=_environment(request),
+            timeout=_metadata_number(request, "timeout"),
+        )
+        if not isinstance(created, Mapping):
+            raise RobaLoomDelegationError(
+                "native Context create must return a metadata mapping"
+            )
+        context_id = _metadata_string(created, "context_id")
+        if context_id != request["context_id"]:
+            raise RobaLoomDelegationError(
+                "native Context create returned a different context_id"
+            )
+        return self.materialize_connection(
+            {
+                "context_id": context_id,
+                "context_locator": f"unix:{_metadata_string(created, 'socket')}",
+                "token": _metadata_string(created, "owner_token"),
+                "timeout": request["timeout"],
+            }
+        )
+
+    def handle_context_delete(self, value: object) -> dict[str, object]:
+        request = self.materialize_context_delete_request(value)
+        deleted = self.roba_context.require("native_delete")(
+            control_locator=f"unix:{_metadata_string(request, 'control_socket')}",
+            control_token=_metadata_string(request, "control_token"),
+            context_id=_metadata_string(request, "context_id"),
+            environment=_environment(request),
+            timeout=_metadata_number(request, "timeout"),
+        )
+        _validate_deleted(deleted, _metadata_string(request, "context_id"), "Context")
+        return self.materialize_connection(
+            {field: request[field] for field in _CAPABILITY_FIELD_ORDER}
+        )
+
+    def handle_instance_create(self, value: object) -> dict[str, object]:
+        request = self.materialize_instance_create_request(value)
+        created = self.roba_instance.require("create")(
+            context_access={
+                "context_locator": request["context_locator"],
+                "token": request["token"],
+            },
+            instance_id=_metadata_string(request, "instance_id"),
+            name=_optional_string(request, "name"),
+            state=request["state"],
+            timeout=_metadata_number(request, "timeout"),
+        )
+        if not isinstance(created, Mapping):
+            raise RobaLoomDelegationError(
+                "native Instance create must return a metadata mapping"
+            )
+        instance_id = _metadata_string(created, "id")
+        if instance_id != request["instance_id"]:
+            raise RobaLoomDelegationError(
+                "native Instance create returned a different instance id"
+            )
+        return self.materialize_connection(
+            {
+                **{field: request[field] for field in _DIRECT_CONTEXT_FIELD_ORDER},
+                "instance_id": instance_id,
+            }
+        )
+
+    def handle_instance_delete(self, value: object) -> dict[str, object]:
+        request = self.materialize_instance_delete_request(value)
+        deleted = self.roba_instance.require("delete")(
+            context_access={
+                "context_locator": request["context_locator"],
+                "token": request["token"],
+            },
+            instance_id=_metadata_string(request, "instance_id"),
+            timeout=_metadata_number(request, "timeout"),
+        )
+        _validate_deleted(deleted, _metadata_string(request, "instance_id"), "Instance")
+        return self.materialize_connection(
+            {field: request[field] for field in _DIRECT_CONTEXT_FIELD_ORDER}
+        )
 
     def materialize_connection(self, value: object) -> dict[str, object]:
         mapping = _string_mapping(value, "ROBA connection")
@@ -694,6 +805,19 @@ class Runtime:
                 validator(reference["value"])
         return references
 
+    def _store_effect(
+        self,
+        field: str,
+        request: Mapping[str, object],
+    ) -> dict[str, object]:
+        result = self.store_operations.require("execute")({field: dict(request)})
+        if not isinstance(result, Mapping) or set(result) != {field}:
+            raise RobaLoomDelegationError(
+                "ROBA Store operation must return exactly its selected field"
+            )
+        connection = result[field]
+        return self.materialize_connection(connection)
+
     @staticmethod
     def _running(request: Mapping[str, object]) -> bool:
         daemon_id = _config_string(request, "daemon_id")
@@ -768,6 +892,22 @@ def _metadata_number(values: Mapping[str, object], name: str) -> float:
             f"ROBA Store field {name!r} must be a number"
         )
     return float(value)
+
+
+def _optional_string(values: Mapping[str, object], name: str) -> str:
+    value = values.get(name)
+    if not isinstance(value, str):
+        raise RobaLoomStoreDiscoveryError(
+            f"ROBA Store field {name!r} must be a string"
+        )
+    return value
+
+
+def _validate_deleted(value: object, expected: str, label: str) -> None:
+    if not isinstance(value, Mapping) or value.get("deleted") != expected:
+        raise RobaLoomDelegationError(
+            f"native {label} delete must confirm the selected Store"
+        )
 
 
 def _non_empty_string(values: Mapping[str, object], name: str, label: str) -> str:
