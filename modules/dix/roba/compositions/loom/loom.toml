@@ -35,22 +35,27 @@ fields = ["daemon_id", "runtime_root", "logs_root", "timeout"]
 target = "stop"
 fields = ["daemon_id", "runtime_root", "logs_root", "timeout"]
 
-[objects.control]
-description = "Use the ROBA Control authority carried by this connection."
-strand = "control_target"
+[objects.store]
+description = "Use the Store scope carried by this ROBA connection."
+strand = "store"
 
-[[objects.control.offers]]
+[[objects.store.offers]]
 target = "connect"
 value = true
 
 [objects.connect]
-description = "Resolve the currently reachable ROBA target."
-strand = "target"
+description = "Resolve the current ROBA Store or daemon target."
+strand = "connect"
 offers = []
 
-[objects.context]
-description = "Use one live ROBA context."
-strand = "context_target"
+[objects.create]
+description = "Create one child Store through the selected parent authority."
+strand = "create"
+offers = []
+
+[objects.delete]
+description = "Delete the selected Store through its parent authority."
+strand = "delete"
 offers = []
 
 [objects.start]

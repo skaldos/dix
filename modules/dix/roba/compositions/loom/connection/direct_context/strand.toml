@@ -1,5 +1,5 @@
 [strand]
-id = "context_target"
+id = "direct_context_connection"
 
 [input]
 type = "model"

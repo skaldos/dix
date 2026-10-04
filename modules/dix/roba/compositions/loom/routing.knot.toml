@@ -5,6 +5,6 @@ id = "routing"
 strand = "daemon"
 handler = "handle_daemon"
 
-[fields.control]
-strand = "control"
-handler = "handle_control"
+[fields.store]
+strand = "connection"
+handler = "handle_store"

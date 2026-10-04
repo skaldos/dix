@@ -1,5 +1,5 @@
 [strand]
-id = "control_target"
+id = "store_request"
 
 [input]
 type = "object"

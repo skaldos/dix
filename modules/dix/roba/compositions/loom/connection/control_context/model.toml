@@ -1,4 +1,4 @@
-name = "RobaLoomContextTarget"
+name = "RobaControlContextConnection"
 
 [fields.daemon_id]
 type = "string"
@@ -22,9 +22,6 @@ type = "string"
 type = "string"
 
 [fields.control_token]
-type = "string"
-
-[fields.target]
 type = "string"
 
 [fields.context_id]

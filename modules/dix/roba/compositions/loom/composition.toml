@@ -9,6 +9,18 @@ config = { spec = "daemon/config/strand.toml" }
 use = "dix/norn/strand"
 config = { spec = "connection/capability/strand.toml" }
 
+[compositions.control_context_connection]
+use = "dix/norn/strand"
+config = { spec = "connection/control_context/strand.toml" }
+
+[compositions.direct_context_connection]
+use = "dix/norn/strand"
+config = { spec = "connection/direct_context/strand.toml" }
+
+[compositions.instance_connection]
+use = "dix/norn/strand"
+config = { spec = "connection/instance/strand.toml" }
+
 [compositions.connection]
 use = "dix/norn/strand"
 config = { spec = "connection/strand.toml" }
@@ -17,25 +29,49 @@ config = { spec = "connection/strand.toml" }
 use = "dix/norn/strand"
 config = { spec = "connection/strand.toml" }
 
-[compositions.control]
+[compositions.store]
 use = "dix/norn/strand"
-config = { spec = "connection/strand.toml" }
+config = { spec = "store/target/strand.toml" }
+
+[compositions.connect]
+use = "dix/norn/strand"
+config = { spec = "store/target/strand.toml" }
+
+[compositions.create]
+use = "dix/norn/strand"
+config = { spec = "store/request/strand.toml" }
+
+[compositions.delete]
+use = "dix/norn/strand"
+config = { spec = "store/request/strand.toml" }
 
 [compositions.daemon_target]
 use = "dix/norn/strand"
 config = { spec = "daemon/target/strand.toml" }
 
-[compositions.control_target]
+[compositions.store_target]
 use = "dix/norn/strand"
-config = { spec = "control/target/strand.toml" }
-
-[compositions.context_target]
-use = "dix/norn/strand"
-config = { spec = "context/target/strand.toml" }
+config = { spec = "store/target/strand.toml" }
 
 [compositions.target]
 use = "dix/norn/strand"
 config = { spec = "target/strand.toml" }
+
+[compositions.context_create_request]
+use = "dix/norn/strand"
+config = { spec = "store/context/create/strand.toml" }
+
+[compositions.context_delete_request]
+use = "dix/norn/strand"
+config = { spec = "store/context/delete/strand.toml" }
+
+[compositions.instance_create_request]
+use = "dix/norn/strand"
+config = { spec = "store/instance/create/strand.toml" }
+
+[compositions.instance_delete_request]
+use = "dix/norn/strand"
+config = { spec = "store/instance/delete/strand.toml" }
 
 [compositions.daemon_status]
 use = "dix/norn/strand"
@@ -52,21 +88,27 @@ config = { model = "daemon/operations.knot.toml" }
 [compositions.object_reference]
 use = "dix/norn/object_reference"
 
+[compositions.roba_context]
+use = "dix/roba/context"
+
 [compositions.roba_daemon]
 use = "dix/roba/daemon"
+
+[compositions.roba_instance]
+use = "dix/roba/instance"
 
 [compositions.loom]
 use = "dix/norn/loom"
 config = { spec = "loom.toml" }
 
 [functions.execute]
-description = "Traverse sparse ROBA connections and explicitly selected provider targets."
+description = "Traverse sparse ROBA connections through daemon and recursive Store targets."
 
 [functions.handle_daemon]
 description = "Add the local daemon target marker without reducing the connection."
 
-[functions.handle_control]
-description = "Add the local Control target marker without reducing the capability connection."
+[functions.handle_store]
+description = "Add the local Store target marker to one Store-capable connection."
 
 [functions.handle_start]
 description = "Start one explicitly configured ROBA daemon."
@@ -81,13 +123,25 @@ description = "Stop one explicitly configured ROBA daemon and return its configu
 description = "Materialize one exact provider-local ROBA connection variant."
 
 [functions.materialize_daemon_target]
-description = "Materialize one exact daemon target while preserving its ROBA connection."
+description = "Materialize one exact ROBA daemon target from a sparse connection."
 
-[functions.materialize_control_target]
-description = "Materialize one exact Control target while preserving its capability connection."
+[functions.materialize_store_target]
+description = "Materialize one exact recursive ROBA Store target."
 
-[functions.materialize_context_target]
-description = "Materialize one exact terminal Context target with a direct Unix locator."
+[functions.materialize_context_create_request]
+description = "Materialize one owner-local native Context create request."
+
+[functions.materialize_instance_create_request]
+description = "Materialize one owner-local native Instance create request."
+
+[functions.materialize_context_delete_request]
+description = "Materialize one owner-local native Context delete request."
+
+[functions.materialize_instance_delete_request]
+description = "Materialize one owner-local native Instance delete request."
 
 [functions.discover_contexts]
-description = "Discover live Context targets through one explicit Control capability."
+description = "Discover native Context Stores as control-scoped Connections plus create."
+
+[functions.discover_instances]
+description = "Discover native Instance Stores as Connections plus create."
