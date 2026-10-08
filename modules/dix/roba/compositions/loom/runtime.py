@@ -1,126 +1,68 @@
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Mapping
-from pathlib import Path
-from typing import Protocol
 
-from roba import (
-    daemon_status,
-    parse_context_locator,
-    parse_control_locator,
-    resolve_daemon_locator,
+from roba import parse_context_locator
+
+from .runtime_support import connection as connection_support
+from .runtime_support import daemon as daemon_support
+from .runtime_support.connection import (
+    _CAPABILITY_FIELD_ORDER,
+    _CONTEXT_CONNECTION_CREATE_FIELDS,
+    _CONTEXT_CREATE_FIELDS,
+    _CONTEXT_DATA_READ_FIELDS,
+    _CONTEXT_DATA_WRITE_FIELDS,
+    _CONTROL_CONTEXT_FIELDS,
+    _DIRECT_CONTEXT_FIELDS,
+    _INSTANCE_CONNECTION_CREATE_FIELDS,
+    _INSTANCE_CREATE_FIELDS,
+    _INSTANCE_DATA_READ_FIELDS,
+    _INSTANCE_DATA_WRITE_FIELDS,
+    _INSTANCE_FIELDS,
+    _SOCKET_CONTEXT_DATA_READ_FIELDS,
+    _SOCKET_CONTEXT_DATA_WRITE_FIELDS,
+    _SOCKET_CONTEXT_FIELDS,
+    _SOCKET_INSTANCE_CREATE_FIELDS,
+    _SOCKET_INSTANCE_DATA_READ_FIELDS,
+    _SOCKET_INSTANCE_DATA_WRITE_FIELDS,
+    _SOCKET_INSTANCE_FIELDS,
+)
+from .runtime_support.shared import (
+    Api,
+    DaemonLoomStateError,
+    RobaLoomConnectionError,
+    RobaLoomConnectionsError,
+    RobaLoomDataDiscoveryError,
+    RobaLoomDataTargetError,
+    RobaLoomDelegationError,
+    RobaLoomStoreDiscoveryError,
+    RobaLoomStoreTargetError,
+    RobaLoomTargetDispatchError,
+    RobaLoomTargetError,
+    _data_key,
+    _environment,
+    _metadata_number,
+    _metadata_string,
+    _non_empty_string,
+    _optional_string,
+    _references,
+    _string_mapping,
+    _validate_deleted,
 )
 
-
-class DaemonLoomStateError(RuntimeError):
-    """Raised when a selected lifecycle edge is stale or state is ambiguous."""
-
-
-class RobaLoomConnectionError(ValueError):
-    """Raised when a value is not one of the explicit ROBA connection variants."""
-
-
-class RobaLoomStoreTargetError(ValueError):
-    """Raised when a recursive ROBA Store target is invalid."""
-
-
-class RobaLoomStoreDiscoveryError(ValueError):
-    """Raised when native topology cannot form exact Store connections."""
-
-
-class RobaLoomDataTargetError(ValueError):
-    """Raised when a recursive ROBA Data target or request is invalid."""
-
-
-class RobaLoomDataDiscoveryError(ValueError):
-    """Raised when authenticated Data discovery violates its public contract."""
-
-
-class RobaLoomConnectionsError(ValueError):
-    """Raised when target-bound principal discovery violates its contract."""
-
-
-class RobaLoomDelegationError(RuntimeError):
-    """Raised when an owner-local Loom dependency violates its closed contract."""
-
-
-class RobaLoomTargetDispatchError(ValueError):
-    """Raised when a provider-local target cannot be dispatched exactly."""
-
-
-class RobaLoomTargetError(ValueError):
-    """Raised when a ROBA daemon target marker or shape is invalid."""
-
-
-class Api(Protocol):
-    def require(self, function_id: str) -> Callable[..., object]: ...
-
-
-_CONFIG_FIELDS = ("daemon_id", "runtime_root", "logs_root", "timeout")
-_BASIC_FIELDS = frozenset(_CONFIG_FIELDS)
-_CAPABILITY_FIELD_ORDER = (
-    "daemon_id",
-    "runtime_root",
-    "logs_root",
-    "timeout",
-    "pid",
-    "daemon_socket",
-    "control_socket",
-    "control_token",
-)
-_CAPABILITY_FIELDS = frozenset(_CAPABILITY_FIELD_ORDER)
-_CONTEXT_METADATA_FIELDS = (
-    "context_id",
-    "context_name",
-    "context_locator",
-    "context_created_at",
-    "context_updated_at",
-)
-_CONTROL_CONTEXT_FIELD_ORDER = _CAPABILITY_FIELD_ORDER + _CONTEXT_METADATA_FIELDS
-_CONTROL_CONTEXT_FIELDS = frozenset(_CONTROL_CONTEXT_FIELD_ORDER)
-_DIRECT_CONTEXT_FIELD_ORDER = (
-    "context_id",
-    "context_locator",
-    "token",
-    "timeout",
-)
-_DIRECT_CONTEXT_FIELDS = frozenset(_DIRECT_CONTEXT_FIELD_ORDER)
-_INSTANCE_FIELD_ORDER = _DIRECT_CONTEXT_FIELD_ORDER + ("instance_id",)
-_INSTANCE_FIELDS = frozenset(_INSTANCE_FIELD_ORDER)
-_SOCKET_CONTEXT_FIELD_ORDER = (
-    "context_id",
-    "context_locator",
-    "timeout",
-)
-_SOCKET_CONTEXT_FIELDS = frozenset(_SOCKET_CONTEXT_FIELD_ORDER)
-_SOCKET_INSTANCE_FIELD_ORDER = _SOCKET_CONTEXT_FIELD_ORDER + ("instance_id",)
-_SOCKET_INSTANCE_FIELDS = frozenset(_SOCKET_INSTANCE_FIELD_ORDER)
-_CONTEXT_CREATE_FIELDS = _CAPABILITY_FIELDS | {"context_id", "name"}
-_INSTANCE_CREATE_FIELDS = _DIRECT_CONTEXT_FIELDS | {"instance_id", "name", "state"}
-_SOCKET_INSTANCE_CREATE_FIELDS = _SOCKET_CONTEXT_FIELDS | {
-    "instance_id",
-    "name",
-    "state",
-}
-_CONTEXT_DATA_READ_FIELDS = _DIRECT_CONTEXT_FIELDS | {"key"}
-_CONTEXT_DATA_WRITE_FIELDS = _CONTEXT_DATA_READ_FIELDS | {"value"}
-_INSTANCE_DATA_READ_FIELDS = _INSTANCE_FIELDS | {"key"}
-_INSTANCE_DATA_WRITE_FIELDS = _INSTANCE_DATA_READ_FIELDS | {"value"}
-_SOCKET_CONTEXT_DATA_READ_FIELDS = _SOCKET_CONTEXT_FIELDS | {"key"}
-_SOCKET_CONTEXT_DATA_WRITE_FIELDS = _SOCKET_CONTEXT_DATA_READ_FIELDS | {"value"}
-_SOCKET_INSTANCE_DATA_READ_FIELDS = _SOCKET_INSTANCE_FIELDS | {"key"}
-_SOCKET_INSTANCE_DATA_WRITE_FIELDS = _SOCKET_INSTANCE_DATA_READ_FIELDS | {"value"}
-_CONNECTION_CREATE_FIELDS = {
-    "connection_id",
-    "name",
-    "read",
-    "write",
-    "manage",
-    "grant",
-}
-_CONTEXT_CONNECTION_CREATE_FIELDS = _DIRECT_CONTEXT_FIELDS | _CONNECTION_CREATE_FIELDS
-_INSTANCE_CONNECTION_CREATE_FIELDS = _INSTANCE_FIELDS | _CONNECTION_CREATE_FIELDS
+__all__ = [
+    "DaemonLoomStateError",
+    "RobaLoomConnectionError",
+    "RobaLoomConnectionsError",
+    "RobaLoomDataDiscoveryError",
+    "RobaLoomDataTargetError",
+    "RobaLoomDelegationError",
+    "RobaLoomStoreDiscoveryError",
+    "RobaLoomStoreTargetError",
+    "RobaLoomTargetDispatchError",
+    "RobaLoomTargetError",
+    "Runtime",
+]
 
 
 class Runtime:
@@ -477,12 +419,7 @@ class Runtime:
         return self._validated_references(self._loom(value, object_id))
 
     def handle_daemon(self, value: object) -> dict[str, object]:
-        connection = self.materialize_connection(value)
-        if self._connection_kind(connection) not in {"basic", "capability"}:
-            raise RobaLoomTargetError(
-                "ROBA daemon target requires a daemon connection"
-            )
-        return self.materialize_daemon_target({**connection, "target": "daemon"})
+        return daemon_support.handle_daemon(self, value)
 
     def handle_store(self, value: object) -> dict[str, object]:
         connection = self.materialize_connection(value)
@@ -624,42 +561,13 @@ class Runtime:
         return key
 
     def handle_start(self, value: object) -> dict[str, object]:
-        request = self._request(value)
-        self._configure(request)
-        creation = self.roba_daemon.require("start")()
-        return {
-            **request,
-            "pid": _required_integer(getattr(creation, "pid", None), "pid"),
-            "daemon_socket": str(
-                _required_path(
-                    getattr(creation, "daemon_socket", None), "daemon_socket"
-                )
-            ),
-            "control_socket": str(
-                _required_path(
-                    getattr(creation, "control_socket", None), "control_socket"
-                )
-            ),
-            "control_token": _required_creation_string(
-                getattr(creation, "control_token", None), "control_token"
-            ),
-        }
+        return daemon_support.handle_start(self, value)
 
     def handle_status(self, value: object) -> dict[str, object]:
-        request = self._request(value)
-        self._configure(request)
-        status = self.roba_daemon.require("status")()
-        if not isinstance(status, Mapping):
-            raise TypeError("ROBA daemon status must return a mapping")
-        return dict(status)
+        return daemon_support.handle_status(self, value)
 
     def handle_stop(self, value: object) -> dict[str, object]:
-        request = self._request(value)
-        self._configure(request)
-        stopped = self.roba_daemon.require("stop")()
-        if not isinstance(stopped, Mapping):
-            raise TypeError("ROBA daemon stop must return a mapping")
-        return request
+        return daemon_support.handle_stop(self, value)
 
     def handle_context_create(self, value: object) -> dict[str, object]:
         request = self.materialize_context_create_request(value)
@@ -734,50 +642,10 @@ class Runtime:
         return self.materialize_connection(self._context_parent(request))
 
     def materialize_connection(self, value: object) -> dict[str, object]:
-        mapping = _string_mapping(value, "ROBA connection")
-        fields = frozenset(mapping)
-        if fields == _BASIC_FIELDS:
-            result = self.daemon_config.require("execute")(mapping)
-            kind = "basic"
-        elif fields == _CAPABILITY_FIELDS:
-            result = self.capability_connection.require("execute")(mapping)
-            kind = "capability"
-        elif fields == _CONTROL_CONTEXT_FIELDS:
-            result = self.control_context_connection.require("execute")(mapping)
-            kind = "control_context"
-        elif fields == _DIRECT_CONTEXT_FIELDS:
-            result = self.direct_context_connection.require("execute")(mapping)
-            kind = "direct_context"
-        elif fields == _INSTANCE_FIELDS:
-            result = self.instance_connection.require("execute")(mapping)
-            kind = "instance"
-        elif fields == _SOCKET_CONTEXT_FIELDS:
-            result = self.socket_context_connection.require("execute")(mapping)
-            kind = "socket_context"
-        elif fields == _SOCKET_INSTANCE_FIELDS:
-            result = self.socket_instance_connection.require("execute")(mapping)
-            kind = "socket_instance"
-        else:
-            raise RobaLoomConnectionError(
-                "ROBA connection fields do not match an exact Store variant"
-            )
-        if not isinstance(result, dict):
-            raise TypeError("ROBA connection Strand must return a dictionary")
-        self._validate_connection(result, kind)
-        return result
+        return connection_support.materialize_connection(self, value)
 
     def materialize_daemon_target(self, value: object) -> dict[str, object]:
-        materialized = self._object_strand(self.daemon_target, value, "daemon target")
-        if materialized.get("target") != "daemon":
-            raise RobaLoomTargetError("ROBA daemon target must be exactly 'daemon'")
-        connection = self.materialize_connection(
-            {key: item for key, item in materialized.items() if key != "target"}
-        )
-        if self._connection_kind(connection) not in {"basic", "capability"}:
-            raise RobaLoomTargetError(
-                "ROBA daemon target requires a daemon connection"
-            )
-        return {**connection, "target": "daemon"}
+        return daemon_support.materialize_daemon_target(self, value)
 
     def materialize_store_target(self, value: object) -> dict[str, object]:
         materialized = self._object_strand(self.store_target, value, "Store target")
@@ -1200,7 +1068,7 @@ class Runtime:
         return references
 
     def materialize_status(self, value: object) -> dict[str, object]:
-        return self._object_strand(self.daemon_status, value, "daemon status")
+        return daemon_support.materialize_status(self, value)
 
     def _store_offers(self, target: Mapping[str, object]) -> list[dict[str, object]]:
         store = self.materialize_store_target(target)
@@ -1231,11 +1099,7 @@ class Runtime:
         raise RobaLoomStoreTargetError("unsupported ROBA Store connection variant")
 
     def _daemon_offers(self, target: Mapping[str, object]) -> list[dict[str, object]]:
-        config = self._target_config(target)
-        running = self._running(config)
-        allowed = {"status", "stop"} if running else {"start"}
-        references = self._validated_references(self._loom(dict(target), "daemon"))
-        return [item for item in references if item["object_id"] in allowed]
+        return daemon_support._daemon_offers(self, target)
 
     def _materialize_target(self, value: object) -> dict[str, object]:
         materialized = self._object_strand(self.target, value, "target")
@@ -1417,18 +1281,13 @@ class Runtime:
         return value
 
     def _target_config(self, value: Mapping[str, object]) -> dict[str, object]:
-        target = self.materialize_daemon_target(value)
-        return self._request({field: target[field] for field in _CONFIG_FIELDS})
+        return daemon_support._target_config(self, value)
 
     def _request(self, value: object) -> dict[str, object]:
-        return self._object_strand(
-            self.daemon_config, value, "daemon configuration"
-        )
+        return daemon_support._request(self, value)
 
     def _configure(self, request: Mapping[str, object]) -> None:
-        changed = self.roba_daemon.require("set")(request)
-        if type(changed) is not bool:
-            raise TypeError("ROBA daemon set must return a boolean")
+        return daemon_support._configure(self, request)
 
     def _contexts(self, target: Mapping[str, object]) -> list[dict[str, object]]:
         result = self.roba_context.require("native_list")(
@@ -1675,102 +1534,31 @@ class Runtime:
         )
 
     def _validate_connection(self, value: Mapping[str, object], kind: str) -> None:
-        if kind in {"capability", "control_context"}:
-            for field in (
-                "daemon_id",
-                "runtime_root",
-                "logs_root",
-                "daemon_socket",
-                "control_socket",
-                "control_token",
-            ):
-                _non_empty_string(value, field, "ROBA capability connection")
-            parse_control_locator(f"unix:{value['control_socket']}")
-        if kind in {
-            "control_context",
-            "direct_context",
-            "instance",
-            "socket_context",
-            "socket_instance",
-        }:
-            _non_empty_string(value, "context_id", "ROBA Context connection")
-            locator = parse_context_locator(
-                _non_empty_string(value, "context_locator", "ROBA Context connection")
-            )
-            if locator.scheme != "unix":
-                raise RobaLoomConnectionError(
-                    "ROBA Context connection requires a direct unix: locator"
-                )
-        if kind == "control_context":
-            for field in ("context_name", "context_created_at", "context_updated_at"):
-                _non_empty_string(value, field, "ROBA control-scoped Context connection")
-        if kind in {"direct_context", "instance"}:
-            _non_empty_string(value, "token", "ROBA direct Context connection")
-        if kind in {"instance", "socket_instance"}:
-            _non_empty_string(value, "instance_id", "ROBA Instance connection")
+        return connection_support._validate_connection(self, value, kind)
 
     @staticmethod
     def _connection_kind(value: Mapping[str, object]) -> str:
-        fields = frozenset(value)
-        if fields == _BASIC_FIELDS:
-            return "basic"
-        if fields == _CAPABILITY_FIELDS:
-            return "capability"
-        if fields == _CONTROL_CONTEXT_FIELDS:
-            return "control_context"
-        if fields == _DIRECT_CONTEXT_FIELDS:
-            return "direct_context"
-        if fields == _INSTANCE_FIELDS:
-            return "instance"
-        if fields == _SOCKET_CONTEXT_FIELDS:
-            return "socket_context"
-        if fields == _SOCKET_INSTANCE_FIELDS:
-            return "socket_instance"
-        raise RobaLoomConnectionError(
-            "ROBA connection fields do not match an exact Store variant"
-        )
+        return connection_support._connection_kind(value)
 
     @staticmethod
     def _without_target(value: Mapping[str, object]) -> dict[str, object]:
-        return {key: item for key, item in value.items() if key != "target"}
+        return connection_support._without_target(value)
 
     @staticmethod
     def _connection_token(value: Mapping[str, object]) -> str | None:
-        if "token" not in value:
-            return None
-        return _metadata_string(value, "token")
+        return connection_support._connection_token(value)
 
     @classmethod
     def _connection_access(cls, value: Mapping[str, object]) -> dict[str, object]:
-        return {
-            "context_locator": _metadata_string(value, "context_locator"),
-            "token": cls._connection_token(value),
-        }
+        return connection_support._connection_access(cls, value)
 
     @staticmethod
     def _context_parent(value: Mapping[str, object]) -> dict[str, object]:
-        fields = (
-            _DIRECT_CONTEXT_FIELD_ORDER
-            if "token" in value
-            else _SOCKET_CONTEXT_FIELD_ORDER
-        )
-        return {field: value[field] for field in fields}
+        return connection_support._context_parent(value)
 
     @staticmethod
     def _request_connection(value: Mapping[str, object]) -> dict[str, object]:
-        if "token" in value:
-            fields = (
-                _INSTANCE_FIELD_ORDER
-                if "instance_id" in value
-                else _DIRECT_CONTEXT_FIELD_ORDER
-            )
-        else:
-            fields = (
-                _SOCKET_INSTANCE_FIELD_ORDER
-                if "instance_id" in value
-                else _SOCKET_CONTEXT_FIELD_ORDER
-            )
-        return {field: value[field] for field in fields}
+        return connection_support._request_connection(value)
 
     def _reference(
         self,
@@ -1874,125 +1662,4 @@ class Runtime:
 
     @staticmethod
     def _running(request: Mapping[str, object]) -> bool:
-        daemon_id = _config_string(request, "daemon_id")
-        environment = _environment(request)
-        endpoint = resolve_daemon_locator(f"id:{daemon_id}", env=environment).socket
-        runtime_directory = endpoint.parent
-        if not runtime_directory.exists():
-            return False
-        if not endpoint.exists():
-            raise DaemonLoomStateError(
-                f"ROBA daemon runtime exists without daemon endpoint: {runtime_directory}"
-            )
-        status = daemon_status(daemon=f"id:{daemon_id}", env=environment)
-        if status.get("daemon_id") != daemon_id:
-            raise DaemonLoomStateError(
-                "ROBA daemon endpoint reported a different daemon_id"
-            )
-        return True
-
-
-def _references(value: object) -> list[dict[str, object]]:
-    if not isinstance(value, list) or any(
-        not isinstance(item, dict)
-        or set(item) != {"object_id", "description", "value"}
-        for item in value
-    ):
-        raise RobaLoomDelegationError(
-            "ROBA Loom dependency must return closed object references"
-        )
-    return value
-
-
-def _string_mapping(value: object, label: str) -> Mapping[str, object]:
-    if not isinstance(value, Mapping) or any(
-        not isinstance(key, str) for key in value
-    ):
-        raise RobaLoomConnectionError(f"{label} must be a string-keyed mapping")
-    return value
-
-
-def _environment(request: Mapping[str, object]) -> dict[str, str]:
-    environment = {
-        key: value for key, value in os.environ.items() if not key.startswith("ROBA_")
-    }
-    environment["ROBA_RUNTIME_ROOT"] = _config_string(request, "runtime_root")
-    environment["ROBA_LOGS_ROOT"] = _config_string(request, "logs_root")
-    return environment
-
-
-def _config_string(request: Mapping[str, object], name: str) -> str:
-    value = request.get(name)
-    if not isinstance(value, str) or not value:
-        raise TypeError(
-            f"ROBA daemon configuration {name} must be a non-empty string"
-        )
-    return value
-
-
-def _metadata_string(values: Mapping[str, object], name: str) -> str:
-    value = values.get(name)
-    if not isinstance(value, str) or not value:
-        raise RobaLoomStoreDiscoveryError(
-            f"ROBA Store metadata field {name!r} must be a non-empty string"
-        )
-    return value
-
-
-def _metadata_number(values: Mapping[str, object], name: str) -> float:
-    value = values.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise RobaLoomStoreDiscoveryError(
-            f"ROBA Store field {name!r} must be a number"
-        )
-    return float(value)
-
-
-def _optional_string(values: Mapping[str, object], name: str) -> str:
-    value = values.get(name)
-    if not isinstance(value, str):
-        raise RobaLoomStoreDiscoveryError(
-            f"ROBA Store field {name!r} must be a string"
-        )
-    return value
-
-
-def _data_key(values: Mapping[str, object]) -> str:
-    value = values.get("key")
-    if not isinstance(value, str) or not value:
-        raise RobaLoomDataTargetError(
-            "ROBA Data key must be a non-empty string"
-        )
-    return value
-
-
-def _validate_deleted(value: object, expected: str, label: str) -> None:
-    if not isinstance(value, Mapping) or value.get("deleted") != expected:
-        raise RobaLoomDelegationError(
-            f"native {label} delete must confirm the selected Store"
-        )
-
-
-def _non_empty_string(values: Mapping[str, object], name: str, label: str) -> str:
-    value = values.get(name)
-    if not isinstance(value, str) or not value:
-        raise RobaLoomConnectionError(f"{label} field {name!r} must be a non-empty string")
-    return value
-
-
-def _required_creation_string(value: object, label: str) -> str:
-    if not isinstance(value, str) or not value:
-        raise TypeError(f"ROBA daemon creation {label} must be a non-empty string")
-    return value
-
-
-def _required_integer(value: object, label: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"ROBA daemon creation {label} must be an integer")
-    return value
-
-
-def _required_path(value: object, label: str) -> Path:
-    if not isinstance(value, Path):
-        raise TypeError(f"ROBA daemon creation {label} must be a path")
-    return value
+        return daemon_support._running(request)
