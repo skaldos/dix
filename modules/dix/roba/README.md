@@ -138,15 +138,15 @@ rhythm is `connection -> store|data -> connect`.
 The walkthrough's `follow` function is deliberately domain-blind: it knows only `execute` and the
 closed `object_id`/`description`/`value` reference shape. The surrounding review script chooses
 references, fills their returned values, and uses the separate token composition only to prepare
-real read-only, write-only, and read-write principals. It imports no ROBA client class and never
-prints a credential value.
+real read-only, write-only, and read-write principals. It imports no ROBA client class.
 
 Start a clean Python REPL with `uv run --frozen --extra roba --extra dev python` and paste this
 single expression. The walkthrough pauses before every effect. Press **Enter** to continue or
 enter **q** to stop; the `finally` block always stops a started daemon, destroys both DIX
 compositions, unloads the modules, and removes the temporary workspace. Diagnostic output is
-English in both language variants so that the executable proof stays byte-identical. Every token
-value is replaced with `<redacted>`:
+English in both language variants so that the executable proof stays byte-identical. The
+walkthrough deliberately prints its ephemeral credentials so that every connection can be
+inspected during this local test. Do not paste its output into shared logs or documentation:
 
 ```python
 exec(r'''
@@ -168,23 +168,12 @@ def pick(references, object_id):
     return matches[0]
 
 
-def redact(value):
-    if isinstance(value, dict):
-        return {
-            key: "<redacted>" if key == "token" or key.endswith("_token") else redact(item)
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [redact(item) for item in value]
-    return value
-
-
 def show(references):
     for index, reference in enumerate(references):
         if tuple(reference) != ("object_id", "description", "value"):
             raise RuntimeError("Loom reference violates its closed public contract")
         print(f"  [{index}] {reference['object_id']} — {reference['description']}")
-        pprint(redact(reference["value"]), indent=4, sort_dicts=True)
+        pprint(reference["value"], indent=4, sort_dicts=True)
 
 
 step_number = 0
@@ -193,10 +182,11 @@ step_number = 0
 def confirm(title):
     global step_number
     step_number += 1
-    answer = input(
-        f"\nSTEP {step_number:02d} — {title}\n"
-        "Press ENTER to execute, or q to stop and clean up: "
-    )
+    print()
+    print(f"STEP {step_number:02d} — {title}")
+    print("Press ENTER to execute, or q to stop and clean up:")
+    answer = input("> ")
+    print()
     if answer.strip().lower() == "q":
         raise SystemExit(0)
 
@@ -272,11 +262,14 @@ try:
 
     def token(title, token_id, **rights):
         confirm(title)
-        return token_tools.api.require("create")(
+        created = token_tools.api.require("create")(
             context_access=owner_access,
             token_id=token_id,
             **rights,
-        )["token"]
+        )
+        print(f"created principal {token_id}:")
+        pprint(created, indent=4, sort_dicts=True)
+        return created["token"]
 
     confirm("Enter the Loom through one basic connection")
     connection = pick(execute(seed), "connection")
@@ -424,22 +417,22 @@ try:
         manage=[],
         grant=[],
     )
-    confirm("Attempt the now-revoked read request")
+    confirm("Verify that the revoked read request is rejected")
     try:
         follow(stale_right, key="plain")
     except Exception as error:
-        print("revoked request rejected:", type(error).__name__)
+        print("expected revoked-access rejection:", type(error).__name__)
     else:
         raise RuntimeError("revoked request unexpectedly succeeded")
 
     stale_key = pick(instance_ro_offers, "read")
     owner_child_data = data_offers(child)
     effect("Delete the Instance key selected by a stale request", pick(owner_child_data, "delete"), key="plain")
-    confirm("Attempt to read the now-stale key")
+    confirm("Verify that the stale key read is rejected")
     try:
         follow(stale_key, key="plain")
     except Exception as error:
-        print("stale key rejected:", type(error).__name__)
+        print("expected stale-key rejection:", type(error).__name__)
     else:
         raise RuntimeError("stale key unexpectedly succeeded")
 

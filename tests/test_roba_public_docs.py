@@ -43,7 +43,7 @@ def _loom_repl_snippet(path: Path) -> str:
     return text[start:end]
 
 
-def test_bilingual_roba_loom_repl_is_identical_and_runs_without_secret_output() -> None:
+def test_bilingual_roba_loom_repl_is_identical_and_shows_ephemeral_credentials() -> None:
     english = _loom_repl_snippet(ROOT / "modules/dix/roba/README.md")
     german = _loom_repl_snippet(ROOT / "modules/dix/roba/README.de.md")
     assert english == german
@@ -70,20 +70,25 @@ def test_bilingual_roba_loom_repl_is_identical_and_runs_without_secret_output() 
     assert "'instance-wo': ['write', 'delete']" in completed.stdout
     assert "'instance-rw': ['list', 'read', 'write', 'delete']" in completed.stdout
     assert "instance nested value: {'items': [1, 2]}" in completed.stdout
-    assert "revoked request rejected: TransportError" in completed.stdout
-    assert "stale key rejected: StateKeyNotFound" in completed.stdout
+    assert "created principal context-ro:" in completed.stdout
+    assert "created principal context-wo:" in completed.stdout
+    assert "created principal instance-ro:" in completed.stdout
+    assert "created principal instance-wo:" in completed.stdout
+    assert "created principal instance-rw:" in completed.stdout
+    assert "expected revoked-access rejection: TransportError" in completed.stdout
+    assert "expected stale-key rejection: StateKeyNotFound" in completed.stdout
     assert "context Store/Data equal: True" in completed.stdout
     assert "instance Store/Data equal: True" in completed.stdout
     assert "after stop: connection ['daemon_id', 'logs_root', 'runtime_root', 'timeout']" in completed.stdout
     assert "control token retained: False" in completed.stdout
-    assert "<redacted>" in completed.stdout
+    assert completed.stdout.count("clean up:\n> \n") == 27
+    assert "<redacted>" not in completed.stdout
+    assert "roba-control1" in completed.stdout
+    assert "'token': 'roba1." in completed.stdout
     assert "STEP 27 — Destroy the DIX graph and temporary workspace" in completed.stdout
     assert "composition destroyed: token_tools" in completed.stdout
     assert "composition destroyed: roba_loom" in completed.stdout
     assert "temporary workspace removed" in completed.stdout
-    assert "roba-control1" not in completed.stdout
     assert "roba-control1" not in completed.stderr
-    assert "roba1.owner" not in completed.stdout
     assert "roba1.owner" not in completed.stderr
-    assert "roba1.token" not in completed.stdout
     assert "roba1.token" not in completed.stderr
