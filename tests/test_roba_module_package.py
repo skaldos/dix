@@ -60,9 +60,16 @@ def test_roba_module_loads_exactly_the_reduced_composition_inventory() -> None:
         "connection",
         "daemon",
         "store",
+        "data",
         "connect",
         "create",
         "delete",
+        "list",
+        "read",
+        "write",
+        "keys",
+        "value",
+        "deleted",
         "start",
         "status",
         "daemon_status",
@@ -96,6 +103,20 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
         "dix/_modules/dix/roba/compositions/loom/connection/direct_context/model.toml",
         "dix/_modules/dix/roba/compositions/loom/connection/instance/model.toml",
         "dix/_modules/dix/roba/compositions/loom/daemon/operations.knot.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/context/delete/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/context/list/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/context/read/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/context/write/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/instance/delete/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/instance/list/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/instance/read/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/instance/write/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/deleted/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/keys/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/operations.knot.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/request/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/target/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/value/strand.toml",
         "dix/_modules/dix/roba/compositions/loom/loom.toml",
         "dix/_modules/dix/roba/compositions/loom/store/context/create/model.toml",
         "dix/_modules/dix/roba/compositions/loom/store/context/delete/strand.toml",
@@ -110,6 +131,11 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
         "dix/_modules/dix/roba/compositions/loom/context/target/model.toml",
     } & names
     assert not any("/manager/" in name or "/management/" in name for name in names)
+    assert not any(
+        forbidden in name
+        for name in names
+        for forbidden in ("data_scope", "data_connection", "key_connection")
+    )
     assert "roba" in metadata.get_all("Provides-Extra", [])
     requirements = metadata.get_all("Requires-Dist", [])
     for name in ("roba", "pydantic", "typer", "click"):
@@ -132,6 +158,11 @@ def test_roba_sdist_contains_every_nested_module_artifact(tmp_path: Path) -> Non
     for relative in _module_files():
         suffix = f"/modules/{relative}"
         assert any(name.endswith(suffix) for name in names), relative
+    assert not any(
+        forbidden in name
+        for name in names
+        for forbidden in ("data_scope", "data_connection", "key_connection")
+    )
 
 
 def test_wheel_installed_roba_module_runs_against_the_fixed_local_roba_wheel(tmp_path: Path) -> None:

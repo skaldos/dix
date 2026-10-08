@@ -940,18 +940,42 @@ def test_discovery_delegates_to_native_store_workhorses(tmp_path: Path) -> None:
         _cleanup(config)
 
 
-def test_domain_blind_consumer_uses_only_closed_store_references(tmp_path: Path) -> None:
+def test_domain_blind_consumer_uses_only_closed_store_and_data_references(
+    tmp_path: Path,
+) -> None:
     _modules, _compositions, instance = _graph(tmp_path)
     execute = instance.api.require("execute")
     config = _config(tmp_path, "blind")
     try:
         capability = _start_capability(execute, config)
-        references = execute(capability, "connection")
-        assert all(tuple(item) == ("object_id", "description", "value") for item in references)
-        store = _select(references, "store")
-        connect = _select(execute(store["value"], "store"), "connect")
-        children = execute(connect["value"], "connect")
-        assert [item["object_id"] for item in children] == ["create"]
-        assert tuple(children[0]) == ("object_id", "description", "value")
+        consumed: list[tuple[str, str]] = []
+
+        def consume(reference: dict[str, object]) -> list[dict[str, object]]:
+            assert tuple(reference) == ("object_id", "description", "value")
+            assert isinstance(reference["object_id"], str)
+            assert isinstance(reference["description"], str)
+            consumed.append((reference["object_id"], reference["description"]))
+            return execute(reference["value"], reference["object_id"])
+
+        references = consume(
+            {
+                "object_id": "connection",
+                "description": "Use the supplied connection.",
+                "value": capability,
+            }
+        )
+        assert [item["object_id"] for item in references] == [
+            "daemon", "store", "data"
+        ]
+        for target_id in ("store", "data"):
+            connected = consume(_select(references, target_id))
+            children = consume(_select(connected, "connect"))
+            expected = ["create"] if target_id == "store" else []
+            assert [item["object_id"] for item in children] == expected
+            assert all(
+                tuple(item) == ("object_id", "description", "value")
+                for item in children
+            )
+        assert consumed
     finally:
         _cleanup(config)

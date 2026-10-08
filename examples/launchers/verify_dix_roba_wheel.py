@@ -121,7 +121,9 @@ def main() -> int:
                 targets = connection_execute(
                     connection_ref["value"], connection_ref["object_id"]
                 )
-                assert [item["object_id"] for item in targets] == ["daemon", "store"]
+                assert [item["object_id"] for item in targets] == [
+                    "daemon", "store", "data"
+                ]
                 store_ref = next(
                     item for item in targets if item["object_id"] == "store"
                 )
@@ -138,6 +140,23 @@ def main() -> int:
                 assert set(context_connection["value"]) == {
                     "context_id", "context_locator", "token", "timeout",
                 }
+                capability_data = next(
+                    item for item in targets if item["object_id"] == "data"
+                )
+                capability_data_connect = connection_execute(
+                    capability_data["value"], capability_data["object_id"]
+                )[0]
+                data_contexts = connection_execute(
+                    capability_data_connect["value"],
+                    capability_data_connect["object_id"],
+                )
+                store_contexts = connection_execute(
+                    store_connect["value"], store_connect["object_id"]
+                )
+                assert [item["value"] for item in data_contexts] == [
+                    item["value"] for item in store_contexts
+                    if item["object_id"] == "connection"
+                ]
                 context_store = next(
                     item for item in connection_execute(
                         context_connection["value"], context_connection["object_id"]
@@ -153,11 +172,107 @@ def main() -> int:
                 instance_request = dict(instance_refs[0]["value"])
                 instance_request.update(instance_id="work", name="Work", state={"wheel": True})
                 instance_connection = connection_execute(instance_request, "create")[0]
-                instance_store = next(
-                    item for item in connection_execute(
-                        instance_connection["value"], instance_connection["object_id"]
-                    ) if item["object_id"] == "store"
+                context_targets = connection_execute(
+                    context_connection["value"], context_connection["object_id"]
                 )
+                context_store = next(
+                    item for item in context_targets if item["object_id"] == "store"
+                )
+                context_data = next(
+                    item for item in context_targets if item["object_id"] == "data"
+                )
+                context_data_connect = connection_execute(
+                    context_data["value"], context_data["object_id"]
+                )[0]
+                context_data_refs = connection_execute(
+                    context_data_connect["value"], context_data_connect["object_id"]
+                )
+                context_write = next(
+                    item for item in context_data_refs if item["object_id"] == "write"
+                )
+                context_write_request = dict(context_write["value"])
+                context_write_request.update(
+                    key="nested", value={"wheel": [True, {"value": 3}]}
+                )
+                context_value = connection_execute(context_write_request, "write")
+                assert context_value == [{
+                    "object_id": "value",
+                    "description": "Inspect the selected ROBA Data value.",
+                    "value": {"wheel": [True, {"value": 3}]},
+                }]
+                context_list = next(
+                    item for item in context_data_refs if item["object_id"] == "list"
+                )
+                assert connection_execute(context_list["value"], "list")[0] == {
+                    "object_id": "keys",
+                    "description": "Inspect the visible ROBA Data keys.",
+                    "value": ["nested"],
+                }
+                context_read = next(
+                    item for item in context_data_refs if item["object_id"] == "read"
+                )
+                assert connection_execute(
+                    {**context_read["value"], "key": "nested"}, "read"
+                )[0]["value"] == {"wheel": [True, {"value": 3}]}
+
+                instance_targets = connection_execute(
+                    instance_connection["value"], instance_connection["object_id"]
+                )
+                instance_store = next(
+                    item for item in instance_targets if item["object_id"] == "store"
+                )
+                instance_data = next(
+                    item for item in instance_targets if item["object_id"] == "data"
+                )
+                instance_data_connect = connection_execute(
+                    instance_data["value"], instance_data["object_id"]
+                )[0]
+                instance_data_refs = connection_execute(
+                    instance_data_connect["value"], instance_data_connect["object_id"]
+                )
+                instance_write = next(
+                    item for item in instance_data_refs if item["object_id"] == "write"
+                )
+                written = connection_execute(
+                    {**instance_write["value"], "key": "atomic", "value": 7},
+                    "write",
+                )[0]
+                assert written["object_id"] == "value"
+                assert written["value"] == 7
+                assert set(written) == {"object_id", "description", "value"}
+                instance_list = next(
+                    item for item in instance_data_refs if item["object_id"] == "list"
+                )
+                assert connection_execute(instance_list["value"], "list")[0][
+                    "value"
+                ] == ["atomic", "wheel"]
+                instance_delete_data = next(
+                    item for item in instance_data_refs if item["object_id"] == "delete"
+                )
+                deleted = connection_execute(
+                    {**instance_delete_data["value"], "key": "atomic"}, "delete"
+                )[0]
+                assert deleted["object_id"] == "deleted"
+                assert deleted["value"] == "atomic"
+                assert "token" not in deleted and "context_locator" not in deleted
+
+                context_store_connect = connection_execute(
+                    context_store["value"], context_store["object_id"]
+                )[0]
+                store_children = connection_execute(
+                    context_store_connect["value"], context_store_connect["object_id"]
+                )
+                store_work = next(
+                    item for item in store_children
+                    if item["object_id"] == "connection"
+                    and item["value"]["instance_id"] == "work"
+                )
+                data_work = next(
+                    item for item in context_data_refs
+                    if item["object_id"] == "connection"
+                    and item["value"]["instance_id"] == "work"
+                )
+                assert store_work["value"] == data_work["value"]
                 instance_connect = connection_execute(
                     instance_store["value"], instance_store["object_id"]
                 )[0]

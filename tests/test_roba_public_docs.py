@@ -52,7 +52,7 @@ def test_bilingual_roba_loom_repl_is_identical_and_runs_without_secret_output() 
         [sys.executable, "-c", english],
         cwd=ROOT,
         text=True,
-        input="\n" * 14,
+        input="\n" * 40,
         capture_output=True,
         check=False,
     )
@@ -60,21 +60,30 @@ def test_bilingual_roba_loom_repl_is_identical_and_runs_without_secret_output() 
     assert completed.returncode == 0, completed.stderr
     assert "entry: connection" in completed.stdout
     assert "stopped offers: ['start']" in completed.stdout
-    assert "targets: ['daemon', 'store']" in completed.stdout
-    assert "context inventory: ['create']" in completed.stdout
-    assert "context result fields: ['context_id', 'context_locator', 'timeout', 'token']" in completed.stdout
-    assert "instance inventory: ['create']" in completed.stdout
-    assert "instance result fields: ['context_id', 'context_locator', 'instance_id', 'timeout', 'token']" in completed.stdout
-    assert "instance delete parent fields: ['context_id', 'context_locator', 'timeout', 'token']" in completed.stdout
-    assert "context inventory: ['connection', 'create']" in completed.stdout
-    assert "context delete parent fields: ['control_socket', 'control_token', 'daemon_id', 'daemon_socket', 'logs_root', 'pid', 'runtime_root', 'timeout']" in completed.stdout
-    assert "running offers: ['status', 'stop']" in completed.stdout
-    assert "status: daemon_status 0" in completed.stdout
+    assert "targets: ['daemon', 'store', 'data']" in completed.stdout
+    assert "owner context offers: ['connection', 'list', 'read', 'write', 'delete']" in completed.stdout
+    assert "context keys only: ['atomic', 'nested']" in completed.stdout
+    assert "nested value: {'items': [1, {'ok': True}]}" in completed.stdout
+    assert "'context-ro': ['list', 'read']" in completed.stdout
+    assert "'context-wo': ['write', 'delete']" in completed.stdout
+    assert "'instance-ro': ['list', 'read']" in completed.stdout
+    assert "'instance-wo': ['write', 'delete']" in completed.stdout
+    assert "'instance-rw': ['list', 'read', 'write', 'delete']" in completed.stdout
+    assert "instance nested value: {'items': [1, 2]}" in completed.stdout
+    assert "revoked request rejected: TransportError" in completed.stdout
+    assert "stale key rejected: StateKeyNotFound" in completed.stdout
+    assert "context Store/Data equal: True" in completed.stdout
+    assert "instance Store/Data equal: True" in completed.stdout
     assert "after stop: connection ['daemon_id', 'logs_root', 'runtime_root', 'timeout']" in completed.stdout
     assert "control token retained: False" in completed.stdout
     assert "<redacted>" in completed.stdout
-    assert "STEP 14 — Destroy the DIX graph and temporary workspace" in completed.stdout
-    assert "composition destroyed" in completed.stdout
+    assert "STEP 27 — Destroy the DIX graph and temporary workspace" in completed.stdout
+    assert "composition destroyed: token_tools" in completed.stdout
+    assert "composition destroyed: roba_loom" in completed.stdout
     assert "temporary workspace removed" in completed.stdout
     assert "roba-control1" not in completed.stdout
     assert "roba-control1" not in completed.stderr
+    assert "roba1.owner" not in completed.stdout
+    assert "roba1.owner" not in completed.stderr
+    assert "roba1.token" not in completed.stdout
+    assert "roba1.token" not in completed.stderr
