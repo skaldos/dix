@@ -65,6 +65,18 @@ config = { spec = "data/target/strand.toml" }
 use = "dix/norn/strand"
 config = { spec = "data/request/strand.toml" }
 
+[compositions.data_keys]
+use = "dix/norn/strand"
+config = { spec = "data/keys/strand.toml" }
+
+[compositions.data_value]
+use = "dix/norn/strand"
+config = { spec = "data/value/strand.toml" }
+
+[compositions.data_deleted]
+use = "dix/norn/strand"
+config = { spec = "data/deleted/strand.toml" }
+
 [compositions.data_context_list_request]
 use = "dix/norn/strand"
 config = { spec = "data/context/list/strand.toml" }
@@ -133,6 +145,10 @@ config = { model = "daemon/operations.knot.toml" }
 use = "dix/norn/knot"
 config = { model = "store/operations.knot.toml" }
 
+[compositions.data_operations]
+use = "dix/norn/knot"
+config = { model = "data/operations.knot.toml" }
+
 [compositions.object_reference]
 use = "dix/norn/object_reference"
 
@@ -166,6 +182,18 @@ description = "Add the local Store target marker to one Store-capable connection
 
 [functions.handle_data]
 description = "Add the local Data target marker to one Data-capable connection."
+
+[functions.handle_data_list]
+description = "List only keys in one authorized Context or Instance Data scope."
+
+[functions.handle_data_read]
+description = "Read one key from one authorized Context or Instance Data scope."
+
+[functions.handle_data_write]
+description = "Write one key without readback in one authorized Data scope."
+
+[functions.handle_data_delete]
+description = "Delete one key without touching Context or Instance topology."
 
 [functions.handle_start]
 description = "Start one explicitly configured ROBA daemon."

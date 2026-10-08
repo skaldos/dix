@@ -81,6 +81,21 @@ description = "Write one key in the selected ROBA Data scope."
 strand = "data_request"
 offers = []
 
+[objects.keys]
+description = "Inspect the visible ROBA Data keys."
+strand = "data_keys"
+offers = []
+
+[objects.value]
+description = "Inspect the selected ROBA Data value."
+strand = "data_value"
+offers = []
+
+[objects.deleted]
+description = "Inspect the deleted ROBA Data key."
+strand = "data_deleted"
+offers = []
+
 [objects.start]
 description = "Start the configured ROBA daemon."
 strand = "daemon_config"

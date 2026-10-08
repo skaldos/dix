@@ -1,0 +1,34 @@
+[knot]
+id = "data_operations"
+
+[fields.context_list]
+strand = "data_context_list_request"
+handler = "handle_data_list"
+
+[fields.instance_list]
+strand = "data_instance_list_request"
+handler = "handle_data_list"
+
+[fields.context_read]
+strand = "data_context_read_request"
+handler = "handle_data_read"
+
+[fields.instance_read]
+strand = "data_instance_read_request"
+handler = "handle_data_read"
+
+[fields.context_write]
+strand = "data_context_write_request"
+handler = "handle_data_write"
+
+[fields.instance_write]
+strand = "data_instance_write_request"
+handler = "handle_data_write"
+
+[fields.context_delete]
+strand = "data_context_delete_request"
+handler = "handle_data_delete"
+
+[fields.instance_delete]
+strand = "data_instance_delete_request"
+handler = "handle_data_delete"

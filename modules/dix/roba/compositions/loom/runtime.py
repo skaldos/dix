@@ -116,8 +116,12 @@ class Runtime:
         data_instance_list_request: Api,
         data_instance_read_request: Api,
         data_instance_write_request: Api,
+        data_deleted: Api,
+        data_keys: Api,
+        data_operations: Api,
         data_request: Api,
         data_target: Api,
+        data_value: Api,
         daemon: Api,
         daemon_config: Api,
         daemon_status: Api,
@@ -149,11 +153,15 @@ class Runtime:
         self.data_context_list_request = data_context_list_request
         self.data_context_read_request = data_context_read_request
         self.data_context_write_request = data_context_write_request
+        self.data_deleted = data_deleted
         self.data_instance_delete_request = data_instance_delete_request
         self.data_instance_list_request = data_instance_list_request
         self.data_instance_read_request = data_instance_read_request
         self.data_instance_write_request = data_instance_write_request
+        self.data_keys = data_keys
+        self.data_operations = data_operations
         self.data_target = data_target
+        self.data_value = data_value
         self.daemon_config = daemon_config
         self.daemon_status = daemon_status
         self.daemon_target = daemon_target
@@ -259,7 +267,14 @@ class Runtime:
                 _CONTEXT_DATA_READ_FIELDS,
                 _INSTANCE_DATA_READ_FIELDS,
             }:
-                return self._validated_references(self._loom(request, object_id))
+                deleted = self._data_effect("delete", request)
+                return [
+                    self._reference(
+                        "deleted",
+                        "Inspect the deleted ROBA Data key.",
+                        self.materialize_data_deleted(deleted),
+                    )
+                ]
             field = (
                 "context_delete"
                 if frozenset(request) == _CONTROL_CONTEXT_FIELDS
@@ -275,13 +290,34 @@ class Runtime:
             ]
         if object_id == "list":
             request = self.materialize_data_list_request(value)
-            return self._validated_references(self._loom(request, object_id))
+            keys = self._data_effect("list", request)
+            return [
+                self._reference(
+                    "keys",
+                    "Inspect the visible ROBA Data keys.",
+                    self.materialize_data_keys(keys),
+                )
+            ]
         if object_id == "read":
             request = self.materialize_data_read_request(value)
-            return self._validated_references(self._loom(request, object_id))
+            result = self._data_effect("read", request)
+            return [
+                self._reference(
+                    "value",
+                    "Inspect the selected ROBA Data value.",
+                    self.materialize_data_value(result),
+                )
+            ]
         if object_id == "write":
             request = self.materialize_data_write_request(value)
-            return self._validated_references(self._loom(request, object_id))
+            result = self._data_effect("write", request)
+            return [
+                self._reference(
+                    "value",
+                    "Inspect the selected ROBA Data value.",
+                    self.materialize_data_value(result),
+                )
+            ]
         if object_id in {"start", "status", "stop"}:
             request = self._request(value)
             running = self._running(request)
@@ -321,6 +357,60 @@ class Runtime:
                 "ROBA Data target requires Control or direct Context authority"
             )
         return self.materialize_data_target({**connection, "target": "data"})
+
+    def handle_data_list(self, value: object) -> list[str]:
+        request = self.materialize_data_list_request(value)
+        keys = self.roba_data.require("keys")(
+            access=self._data_access(request),
+            instance_id=self._data_instance_id(request),
+            timeout=_metadata_number(request, "timeout"),
+        )
+        return self.materialize_data_keys(keys)
+
+    def handle_data_read(self, value: object) -> object:
+        request = self.materialize_data_read_request(value)
+        key = _data_key(request)
+        return self.roba_data.require("get")(
+            access=self._data_access(request),
+            key=key,
+            instance_id=self._data_instance_id(request),
+            timeout=_metadata_number(request, "timeout"),
+        )
+
+    def handle_data_write(self, value: object) -> object:
+        request = self.materialize_data_write_request(value)
+        key = _data_key(request)
+        result = self.roba_data.require("set")(
+            access=self._data_access(request),
+            key=key,
+            value=request["value"],
+            instance_id=self._data_instance_id(request),
+            timeout=_metadata_number(request, "timeout"),
+        )
+        if (
+            not isinstance(result, Mapping)
+            or result.get("key") != key
+            or "value" not in result
+        ):
+            raise RobaLoomDelegationError(
+                "native ROBA Data write must confirm key and value"
+            )
+        return result["value"]
+
+    def handle_data_delete(self, value: object) -> str:
+        request = self.materialize_data_delete_request(value)
+        key = _data_key(request)
+        result = self.roba_data.require("delete")(
+            access=self._data_access(request),
+            key=key,
+            instance_id=self._data_instance_id(request),
+            timeout=_metadata_number(request, "timeout"),
+        )
+        if not isinstance(result, Mapping) or result.get("deleted") != key:
+            raise RobaLoomDelegationError(
+                "native ROBA Data delete must confirm the selected key"
+            )
+        return key
 
     def handle_start(self, value: object) -> dict[str, object]:
         request = self._request(value)
@@ -526,6 +616,31 @@ class Runtime:
 
     def materialize_data_delete_request(self, value: object) -> dict[str, object]:
         return self._materialize_data_request(value, "delete")
+
+    def materialize_data_keys(self, value: object) -> list[str]:
+        result = self.data_keys.require("execute")(value)
+        if not isinstance(result, list) or any(
+            not isinstance(key, str) or not key for key in result
+        ):
+            raise RobaLoomDataDiscoveryError(
+                "ROBA Data keys must be non-empty strings"
+            )
+        if result != sorted(set(result)):
+            raise RobaLoomDataDiscoveryError(
+                "ROBA Data keys must be sorted and unique"
+            )
+        return result
+
+    def materialize_data_value(self, value: object) -> object:
+        return self.data_value.require("execute")(value)
+
+    def materialize_data_deleted(self, value: object) -> str:
+        result = self.data_deleted.require("execute")(value)
+        if not isinstance(result, str) or not result:
+            raise RobaLoomDataDiscoveryError(
+                "ROBA deleted Data key must be a non-empty string"
+            )
+        return result
 
     def materialize_context_create_request(self, value: object) -> dict[str, object]:
         request = self._object_strand(
@@ -843,6 +958,36 @@ class Runtime:
         )
         return request
 
+    def _data_effect(
+        self,
+        operation: str,
+        request: Mapping[str, object],
+    ) -> object:
+        scope = "instance" if "instance_id" in request else "context"
+        field = f"{scope}_{operation}"
+        result = self.data_operations.require("execute")({field: dict(request)})
+        if not isinstance(result, Mapping) or set(result) != {field}:
+            raise RobaLoomDelegationError(
+                "ROBA Data operation must return exactly its selected field"
+            )
+        return result[field]
+
+    @staticmethod
+    def _data_access(request: Mapping[str, object]) -> dict[str, object]:
+        return {
+            "context_locator": _metadata_string(request, "context_locator"),
+            "token": _metadata_string(request, "token"),
+        }
+
+    @staticmethod
+    def _data_instance_id(request: Mapping[str, object]) -> str:
+        value = request.get("instance_id", "")
+        if not isinstance(value, str):
+            raise RobaLoomDataTargetError(
+                "ROBA Data instance_id must be a string"
+            )
+        return value
+
     def _target_config(self, value: Mapping[str, object]) -> dict[str, object]:
         target = self.materialize_daemon_target(value)
         return self._request({field: target[field] for field in _CONFIG_FIELDS})
@@ -1097,6 +1242,9 @@ class Runtime:
             "list": self.materialize_data_list_request,
             "read": self.materialize_data_read_request,
             "write": self.materialize_data_write_request,
+            "keys": self.materialize_data_keys,
+            "value": self.materialize_data_value,
+            "deleted": self.materialize_data_deleted,
             "start": self._request,
             "status": self._request,
             "stop": self._request,
@@ -1202,6 +1350,15 @@ def _optional_string(values: Mapping[str, object], name: str) -> str:
     if not isinstance(value, str):
         raise RobaLoomStoreDiscoveryError(
             f"ROBA Store field {name!r} must be a string"
+        )
+    return value
+
+
+def _data_key(values: Mapping[str, object]) -> str:
+    value = values.get("key")
+    if not isinstance(value, str) or not value:
+        raise RobaLoomDataTargetError(
+            "ROBA Data key must be a non-empty string"
         )
     return value
 

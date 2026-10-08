@@ -139,6 +139,10 @@ def test_roba_loom_exposes_only_recursive_store_surface(tmp_path: Path) -> None:
         "execute",
         "handle_daemon",
         "handle_data",
+        "handle_data_delete",
+        "handle_data_list",
+        "handle_data_read",
+        "handle_data_write",
         "handle_context_create",
         "handle_context_delete",
         "handle_instance_create",
@@ -545,6 +549,195 @@ def test_real_data_navigation_reuses_connections_and_principal_capabilities(
                 "read",
             ]
             assert mixed_offers[0]["value"]["instance_id"] == "zeta"
+        finally:
+            _cleanup(config)
+
+
+def test_real_terminal_data_operations_preserve_rights_values_and_topology(
+    tmp_path: Path,
+) -> None:
+    from roba import RobaClient, StateKeyNotFound, TransportError, create_context
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    with TemporaryDirectory(prefix="dix-data-effects-") as raw:
+        config = _config(Path(raw), "data-effects")
+        try:
+            capability = _start_capability(execute, config)
+            created = create_context(
+                context_id="project",
+                control=f"unix:{capability['control_socket']}",
+                control_token=str(capability["control_token"]),
+                env=_environment(config),
+            )
+            direct = {
+                "context_id": "project",
+                "context_locator": str(created.direct_locator),
+                "token": created.owner_token,
+                "timeout": 5.0,
+            }
+            owner = RobaClient(env={}, timeout=5.0).context(
+                locator=str(created.direct_locator), token=created.owner_token
+            )
+            owner.set("z-key", "z-value")
+            owner.set("a-key", {"nested": [1, {"ok": True}]})
+            owner.instance_create(
+                instance_id="work",
+                state={"nested": {"items": [1, 2]}, "plain": 7},
+            )
+
+            def offers(connection: dict[str, object]) -> list[dict[str, object]]:
+                connect = _to_data_connect(execute, connection)
+                return execute(connect["value"], "connect")
+
+            def effect(
+                connection: dict[str, object],
+                object_id: str,
+                *,
+                key: str = "",
+                value: object = None,
+            ) -> dict[str, object]:
+                selected = _select(offers(connection), object_id)
+                request = dict(selected["value"])
+                if object_id in {"read", "write", "delete"}:
+                    request["key"] = key
+                if object_id == "write":
+                    request["value"] = value
+                result = execute(request, object_id)
+                assert len(result) == 1
+                return result[0]
+
+            listed = effect(direct, "list")
+            _assert_reference(listed, "keys")
+            assert listed["value"] == ["a-key", "z-key"]
+            assert "z-value" not in repr(listed)
+            read_nested = effect(direct, "read", key="a-key")
+            _assert_reference(read_nested, "value")
+            assert read_nested["value"] == {"nested": [1, {"ok": True}]}
+            written = effect(
+                direct,
+                "write",
+                key="written",
+                value={"deep": [False, None, {"number": 3}]},
+            )
+            _assert_reference(written, "value")
+            assert written["value"] == {"deep": [False, None, {"number": 3}]}
+            assert set(written) == {"object_id", "description", "value"}
+            deleted = effect(direct, "delete", key="written")
+            _assert_reference(deleted, "deleted")
+            assert deleted["value"] == "written"
+
+            principals = {
+                "context-ro": owner.token_create(
+                    token_id="context-ro", read=["context"]
+                ),
+                "context-wo": owner.token_create(
+                    token_id="context-wo", write=["context"]
+                ),
+                "instance-ro": owner.token_create(
+                    token_id="instance-ro", read=["instance:work"]
+                ),
+                "instance-wo": owner.token_create(
+                    token_id="instance-wo", write=["instance:work"]
+                ),
+                "instance-rw": owner.token_create(
+                    token_id="instance-rw",
+                    read=["instance:work"],
+                    write=["instance:work"],
+                ),
+            }
+
+            def token_connection(name: str, *, instance_id: str = ""):
+                result = {**direct, "token": str(principals[name]["token"])}
+                if instance_id:
+                    result["instance_id"] = instance_id
+                return result
+
+            assert [item["object_id"] for item in offers(
+                token_connection("context-ro")
+            )] == ["list", "read"]
+            context_wo = token_connection("context-wo")
+            assert [item["object_id"] for item in offers(context_wo)] == [
+                "write",
+                "delete",
+            ]
+            assert effect(
+                context_wo, "write", key="wo", value={"known": "writer"}
+            )["value"] == {"known": "writer"}
+            with pytest.raises(TransportError, match="403"):
+                owner.with_token(str(principals["context-wo"]["token"])).get("wo")
+            assert effect(context_wo, "delete", key="wo")["value"] == "wo"
+
+            instance_ro = token_connection("instance-ro", instance_id="work")
+            instance_wo = token_connection("instance-wo", instance_id="work")
+            instance_rw = token_connection("instance-rw", instance_id="work")
+            assert [item["object_id"] for item in offers(instance_ro)] == [
+                "list",
+                "read",
+            ]
+            assert [item["object_id"] for item in offers(instance_wo)] == [
+                "write",
+                "delete",
+            ]
+            assert [item["object_id"] for item in offers(instance_rw)] == [
+                "list",
+                "read",
+                "write",
+                "delete",
+            ]
+            assert effect(instance_ro, "list")["value"] == ["nested", "plain"]
+            assert effect(instance_ro, "read", key="nested")["value"] == {
+                "items": [1, 2]
+            }
+            assert effect(
+                instance_wo, "write", key="wo", value=["submitted"]
+            )["value"] == ["submitted"]
+            with pytest.raises(TransportError, match="403"):
+                owner.with_token(
+                    str(principals["instance-wo"]["token"])
+                ).with_scope("id:work").get("wo")
+            assert effect(instance_wo, "delete", key="wo")["value"] == "wo"
+
+            stale_read = _select(offers(instance_ro), "read")
+            stale_request = {**stale_read["value"], "key": "plain"}
+            owner.token_access(token_id="instance-ro")
+            with pytest.raises(TransportError, match="403"):
+                execute(stale_request, "read")
+
+            stale_key = _select(offers(instance_rw), "read")
+            stale_key_request = {**stale_key["value"], "key": "plain"}
+            owner.with_scope("id:work").delete("plain")
+            with pytest.raises(StateKeyNotFound):
+                execute(stale_key_request, "read")
+
+            instance_delete_key = effect(
+                instance_rw,
+                "write",
+                key="work",
+                value="not-topology",
+            )
+            assert instance_delete_key["value"] == "not-topology"
+            assert owner.instance_snapshot(instance_id="work")["id"] == "work"
+            assert owner.connect()["context"]["id"] == "project"
+
+            data_child = next(
+                item["value"]
+                for item in offers(direct)
+                if item["object_id"] == "connection"
+                and item["value"]["instance_id"] == "work"
+            )
+            store_child = next(
+                item["value"]
+                for item in execute(
+                    _to_store_connect(execute, direct)["value"], "connect"
+                )
+                if item["object_id"] == "connection"
+                and item["value"]["instance_id"] == "work"
+            )
+            assert data_child == store_child
+            assert [item["object_id"] for item in execute(
+                _to_store_connect(execute, data_child)["value"], "connect"
+            )] == ["delete"]
         finally:
             _cleanup(config)
 
