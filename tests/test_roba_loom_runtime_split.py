@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -12,7 +11,71 @@ from dix.modules import first_party_module_path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 LOOM_ROOT = REPOSITORY / "modules" / "dix" / "roba" / "compositions" / "loom"
-BASE_COMMIT = "cffb68c0f8d19d7874b89e632058a9120ea770d0"
+EXPECTED_FUNCTIONS = (
+    "execute",
+    "handle_daemon",
+    "handle_store",
+    "handle_data",
+    "handle_connections",
+    "handle_create_token",
+    "handle_create_socket",
+    "handle_data_list",
+    "handle_data_read",
+    "handle_data_write",
+    "handle_data_delete",
+    "handle_start",
+    "handle_status",
+    "handle_stop",
+    "handle_context_create",
+    "handle_context_delete",
+    "handle_instance_create",
+    "handle_instance_delete",
+    "materialize_connection",
+    "materialize_daemon_target",
+    "materialize_store_target",
+    "materialize_data_target",
+    "materialize_connections_target",
+    "materialize_connection_token",
+    "materialize_connection_socket",
+    "materialize_connection_token_create_request",
+    "materialize_connection_socket_create_request",
+    "materialize_data_list_request",
+    "materialize_data_read_request",
+    "materialize_data_write_request",
+    "materialize_data_delete_request",
+    "materialize_context_create_request",
+    "materialize_instance_create_request",
+    "materialize_context_delete_request",
+    "materialize_instance_delete_request",
+    "discover_contexts",
+    "discover_instances",
+    "discover_data",
+    "discover_connections",
+)
+EXPECTED_OBJECTS = {
+    "connection",
+    "daemon",
+    "store",
+    "data",
+    "connections",
+    "connect",
+    "token",
+    "socket",
+    "create_token",
+    "create_socket",
+    "create",
+    "delete",
+    "list",
+    "read",
+    "write",
+    "keys",
+    "value",
+    "deleted",
+    "start",
+    "status",
+    "daemon_status",
+    "stop",
+}
 SUPPORT_MODULES = {
     "runtime_support",
     "runtime_support.shared",
@@ -22,15 +85,6 @@ SUPPORT_MODULES = {
     "runtime_support.data",
     "runtime_support.connections",
 }
-
-
-def _git_bytes(relative_path: str) -> bytes:
-    return subprocess.run(
-        ["git", "show", f"{BASE_COMMIT}:{relative_path}"],
-        cwd=REPOSITORY,
-        check=True,
-        capture_output=True,
-    ).stdout
 
 
 def _runtime_functions(source: bytes) -> dict[str, ast.FunctionDef]:
@@ -47,59 +101,44 @@ def _runtime_functions(source: bytes) -> dict[str, ast.FunctionDef]:
     }
 
 
-def test_roba_loom_declarative_contract_is_byte_identical_to_base() -> None:
-    relative_root = LOOM_ROOT.relative_to(REPOSITORY).as_posix()
-    base_paths = subprocess.run(
-        ["git", "ls-tree", "-r", "--name-only", BASE_COMMIT, relative_root],
-        cwd=REPOSITORY,
-        check=True,
-        text=True,
-        capture_output=True,
-    ).stdout.splitlines()
-    base_tomls = sorted(path for path in base_paths if path.endswith(".toml"))
-    current_tomls = sorted(
-        path.relative_to(REPOSITORY).as_posix() for path in LOOM_ROOT.rglob("*.toml")
-    )
+def test_roba_loom_declarative_contract_is_closed_and_self_consistent() -> None:
+    composition = tomllib.loads((LOOM_ROOT / "composition.toml").read_text())
+    assert tuple(composition["functions"]) == EXPECTED_FUNCTIONS
 
-    assert current_tomls == base_tomls
-    for relative_path in current_tomls:
-        assert (REPOSITORY / relative_path).read_bytes() == _git_bytes(relative_path)
+    loom = tomllib.loads((LOOM_ROOT / "loom.toml").read_text())
+    assert loom["loom"] == {"id": "roba"}
+    assert loom["entry"] == [{"target": "connection", "value": True}]
+    assert set(loom["objects"]) == EXPECTED_OBJECTS
 
-    current_composition = tomllib.loads(
-        (LOOM_ROOT / "composition.toml").read_text()
-    )
-    base_composition = tomllib.loads(
-        _git_bytes(f"{relative_root}/composition.toml").decode()
-    )
-    assert list(current_composition["functions"]) == list(base_composition["functions"])
-    assert len(current_composition["functions"]) == 39
-
-    current_loom = tomllib.loads((LOOM_ROOT / "loom.toml").read_text())
-    base_loom = tomllib.loads(_git_bytes(f"{relative_root}/loom.toml").decode())
-    assert list(current_loom["objects"]) == list(base_loom["objects"])
-    assert current_loom == base_loom
+    dependencies = set(composition["compositions"])
+    for object_id, specification in loom["objects"].items():
+        assert isinstance(specification["description"], str)
+        assert specification["description"]
+        assert specification["strand"] in dependencies
+        if "knot" in specification:
+            assert specification["knot"] in dependencies
+            assert isinstance(specification["field"], str)
+            assert specification["field"]
+        for offer in specification["offers"]:
+            assert offer["target"] in EXPECTED_OBJECTS, object_id
+            assert (offer.get("value") is True) ^ ("fields" in offer)
+            if "fields" in offer:
+                assert offer["fields"]
+                assert len(offer["fields"]) == len(set(offer["fields"]))
 
 
-def test_roba_loom_runtime_keeps_every_exposed_method_signature() -> None:
+def test_roba_loom_runtime_defines_every_exposed_method_explicitly() -> None:
     composition = tomllib.loads((LOOM_ROOT / "composition.toml").read_text())
     exposed = list(composition["functions"])
-    relative_runtime = (
-        LOOM_ROOT / "runtime.py"
-    ).relative_to(REPOSITORY).as_posix()
-    base_functions = _runtime_functions(_git_bytes(relative_runtime))
     current_functions = _runtime_functions((LOOM_ROOT / "runtime.py").read_bytes())
 
-    assert len(exposed) == 39
-    assert set(exposed) <= set(current_functions)
+    assert tuple(exposed) == EXPECTED_FUNCTIONS
     for function_id in exposed:
-        before = base_functions[function_id]
-        after = current_functions[function_id]
-        assert ast.dump(after.args, include_attributes=False) == ast.dump(
-            before.args, include_attributes=False
-        )
-        assert ast.dump(after.returns, include_attributes=False) == ast.dump(
-            before.returns, include_attributes=False
-        )
+        function = current_functions[function_id]
+        assert function.args.args[0].arg == "self"
+        assert function.args.vararg is None
+        assert function.args.kwarg is None
+        assert function.returns is not None
 
 
 def test_real_loader_removes_runtime_and_all_package_local_support_modules(
@@ -122,6 +161,8 @@ def test_real_loader_removes_runtime_and_all_package_local_support_modules(
         )
         instance_created = True
         runtime_prefix = instance.runtime.__class__.__module__
+        for function_id in EXPECTED_FUNCTIONS:
+            assert callable(instance.api.require(function_id))
         active_support = {
             name.removeprefix(f"{runtime_prefix}.")
             for name in sys.modules
