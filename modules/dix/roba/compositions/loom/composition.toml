@@ -21,6 +21,14 @@ config = { spec = "connection/direct_context/strand.toml" }
 use = "dix/norn/strand"
 config = { spec = "connection/instance/strand.toml" }
 
+[compositions.socket_context_connection]
+use = "dix/norn/strand"
+config = { spec = "connection/socket_context/strand.toml" }
+
+[compositions.socket_instance_connection]
+use = "dix/norn/strand"
+config = { spec = "connection/socket_instance/strand.toml" }
+
 [compositions.connection]
 use = "dix/norn/strand"
 config = { spec = "connection/strand.toml" }
@@ -109,6 +117,38 @@ config = { spec = "data/instance/write/strand.toml" }
 use = "dix/norn/strand"
 config = { spec = "data/instance/delete/strand.toml" }
 
+[compositions.data_socket_context_list_request]
+use = "dix/norn/strand"
+config = { spec = "data/socket_context/list/strand.toml" }
+
+[compositions.data_socket_context_read_request]
+use = "dix/norn/strand"
+config = { spec = "data/socket_context/read/strand.toml" }
+
+[compositions.data_socket_context_write_request]
+use = "dix/norn/strand"
+config = { spec = "data/socket_context/write/strand.toml" }
+
+[compositions.data_socket_context_delete_request]
+use = "dix/norn/strand"
+config = { spec = "data/socket_context/delete/strand.toml" }
+
+[compositions.data_socket_instance_list_request]
+use = "dix/norn/strand"
+config = { spec = "data/socket_instance/list/strand.toml" }
+
+[compositions.data_socket_instance_read_request]
+use = "dix/norn/strand"
+config = { spec = "data/socket_instance/read/strand.toml" }
+
+[compositions.data_socket_instance_write_request]
+use = "dix/norn/strand"
+config = { spec = "data/socket_instance/write/strand.toml" }
+
+[compositions.data_socket_instance_delete_request]
+use = "dix/norn/strand"
+config = { spec = "data/socket_instance/delete/strand.toml" }
+
 [compositions.target]
 use = "dix/norn/strand"
 config = { spec = "target/strand.toml" }
@@ -128,6 +168,14 @@ config = { spec = "store/instance/create/strand.toml" }
 [compositions.instance_delete_request]
 use = "dix/norn/strand"
 config = { spec = "store/instance/delete/strand.toml" }
+
+[compositions.socket_instance_create_request]
+use = "dix/norn/strand"
+config = { spec = "store/socket_instance/create/strand.toml" }
+
+[compositions.socket_instance_delete_request]
+use = "dix/norn/strand"
+config = { spec = "store/socket_instance/delete/strand.toml" }
 
 [compositions.daemon_status]
 use = "dix/norn/strand"

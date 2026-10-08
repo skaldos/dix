@@ -32,3 +32,35 @@ handler = "handle_data_delete"
 [fields.instance_delete]
 strand = "data_instance_delete_request"
 handler = "handle_data_delete"
+
+[fields.socket_context_list]
+strand = "data_socket_context_list_request"
+handler = "handle_data_list"
+
+[fields.socket_instance_list]
+strand = "data_socket_instance_list_request"
+handler = "handle_data_list"
+
+[fields.socket_context_read]
+strand = "data_socket_context_read_request"
+handler = "handle_data_read"
+
+[fields.socket_instance_read]
+strand = "data_socket_instance_read_request"
+handler = "handle_data_read"
+
+[fields.socket_context_write]
+strand = "data_socket_context_write_request"
+handler = "handle_data_write"
+
+[fields.socket_instance_write]
+strand = "data_socket_instance_write_request"
+handler = "handle_data_write"
+
+[fields.socket_context_delete]
+strand = "data_socket_context_delete_request"
+handler = "handle_data_delete"
+
+[fields.socket_instance_delete]
+strand = "data_socket_instance_delete_request"
+handler = "handle_data_delete"

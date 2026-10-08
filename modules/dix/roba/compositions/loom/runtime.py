@@ -84,12 +84,29 @@ _DIRECT_CONTEXT_FIELD_ORDER = (
 _DIRECT_CONTEXT_FIELDS = frozenset(_DIRECT_CONTEXT_FIELD_ORDER)
 _INSTANCE_FIELD_ORDER = _DIRECT_CONTEXT_FIELD_ORDER + ("instance_id",)
 _INSTANCE_FIELDS = frozenset(_INSTANCE_FIELD_ORDER)
+_SOCKET_CONTEXT_FIELD_ORDER = (
+    "context_id",
+    "context_locator",
+    "timeout",
+)
+_SOCKET_CONTEXT_FIELDS = frozenset(_SOCKET_CONTEXT_FIELD_ORDER)
+_SOCKET_INSTANCE_FIELD_ORDER = _SOCKET_CONTEXT_FIELD_ORDER + ("instance_id",)
+_SOCKET_INSTANCE_FIELDS = frozenset(_SOCKET_INSTANCE_FIELD_ORDER)
 _CONTEXT_CREATE_FIELDS = _CAPABILITY_FIELDS | {"context_id", "name"}
 _INSTANCE_CREATE_FIELDS = _DIRECT_CONTEXT_FIELDS | {"instance_id", "name", "state"}
+_SOCKET_INSTANCE_CREATE_FIELDS = _SOCKET_CONTEXT_FIELDS | {
+    "instance_id",
+    "name",
+    "state",
+}
 _CONTEXT_DATA_READ_FIELDS = _DIRECT_CONTEXT_FIELDS | {"key"}
 _CONTEXT_DATA_WRITE_FIELDS = _CONTEXT_DATA_READ_FIELDS | {"value"}
 _INSTANCE_DATA_READ_FIELDS = _INSTANCE_FIELDS | {"key"}
 _INSTANCE_DATA_WRITE_FIELDS = _INSTANCE_DATA_READ_FIELDS | {"value"}
+_SOCKET_CONTEXT_DATA_READ_FIELDS = _SOCKET_CONTEXT_FIELDS | {"key"}
+_SOCKET_CONTEXT_DATA_WRITE_FIELDS = _SOCKET_CONTEXT_DATA_READ_FIELDS | {"value"}
+_SOCKET_INSTANCE_DATA_READ_FIELDS = _SOCKET_INSTANCE_FIELDS | {"key"}
+_SOCKET_INSTANCE_DATA_WRITE_FIELDS = _SOCKET_INSTANCE_DATA_READ_FIELDS | {"value"}
 
 
 class Runtime:
@@ -116,6 +133,14 @@ class Runtime:
         data_instance_list_request: Api,
         data_instance_read_request: Api,
         data_instance_write_request: Api,
+        data_socket_context_delete_request: Api,
+        data_socket_context_list_request: Api,
+        data_socket_context_read_request: Api,
+        data_socket_context_write_request: Api,
+        data_socket_instance_delete_request: Api,
+        data_socket_instance_list_request: Api,
+        data_socket_instance_read_request: Api,
+        data_socket_instance_write_request: Api,
         data_deleted: Api,
         data_keys: Api,
         data_operations: Api,
@@ -140,6 +165,10 @@ class Runtime:
         roba_daemon: Api,
         roba_instance: Api,
         routing: Api,
+        socket_context_connection: Api,
+        socket_instance_connection: Api,
+        socket_instance_create_request: Api,
+        socket_instance_delete_request: Api,
         store: Api,
         store_operations: Api,
         store_target: Api,
@@ -158,6 +187,14 @@ class Runtime:
         self.data_instance_list_request = data_instance_list_request
         self.data_instance_read_request = data_instance_read_request
         self.data_instance_write_request = data_instance_write_request
+        self.data_socket_context_delete_request = data_socket_context_delete_request
+        self.data_socket_context_list_request = data_socket_context_list_request
+        self.data_socket_context_read_request = data_socket_context_read_request
+        self.data_socket_context_write_request = data_socket_context_write_request
+        self.data_socket_instance_delete_request = data_socket_instance_delete_request
+        self.data_socket_instance_list_request = data_socket_instance_list_request
+        self.data_socket_instance_read_request = data_socket_instance_read_request
+        self.data_socket_instance_write_request = data_socket_instance_write_request
         self.data_keys = data_keys
         self.data_operations = data_operations
         self.data_target = data_target
@@ -178,6 +215,10 @@ class Runtime:
         self.roba_daemon = roba_daemon
         self.roba_instance = roba_instance
         self.routing = routing
+        self.socket_context_connection = socket_context_connection
+        self.socket_instance_connection = socket_instance_connection
+        self.socket_instance_create_request = socket_instance_create_request
+        self.socket_instance_delete_request = socket_instance_delete_request
         self.store_operations = store_operations
         self.store_target = store_target
         self.target = target
@@ -248,11 +289,13 @@ class Runtime:
             return self.discover_data(target)
         if object_id == "create":
             request = self._materialize_create_request(value)
-            field = (
-                "context_create"
-                if frozenset(request) == _CONTEXT_CREATE_FIELDS
-                else "instance_create"
-            )
+            fields = frozenset(request)
+            if fields == _CONTEXT_CREATE_FIELDS:
+                field = "context_create"
+            elif fields == _INSTANCE_CREATE_FIELDS:
+                field = "instance_create"
+            else:
+                field = "socket_instance_create"
             connection = self._store_effect(field, request)
             return [
                 self._reference(
@@ -266,6 +309,8 @@ class Runtime:
             if frozenset(request) in {
                 _CONTEXT_DATA_READ_FIELDS,
                 _INSTANCE_DATA_READ_FIELDS,
+                _SOCKET_CONTEXT_DATA_READ_FIELDS,
+                _SOCKET_INSTANCE_DATA_READ_FIELDS,
             }:
                 deleted = self._data_effect("delete", request)
                 return [
@@ -275,11 +320,13 @@ class Runtime:
                         self.materialize_data_deleted(deleted),
                     )
                 ]
-            field = (
-                "context_delete"
-                if frozenset(request) == _CONTROL_CONTEXT_FIELDS
-                else "instance_delete"
-            )
+            fields = frozenset(request)
+            if fields == _CONTROL_CONTEXT_FIELDS:
+                field = "context_delete"
+            elif fields == _INSTANCE_FIELDS:
+                field = "instance_delete"
+            else:
+                field = "socket_instance_delete"
             connection = self._store_effect(field, request)
             return [
                 self._reference(
@@ -495,10 +542,7 @@ class Runtime:
     def handle_instance_create(self, value: object) -> dict[str, object]:
         request = self.materialize_instance_create_request(value)
         created = self.roba_instance.require("create")(
-            context_access={
-                "context_locator": request["context_locator"],
-                "token": request["token"],
-            },
+            context_access=self._connection_access(request),
             instance_id=_metadata_string(request, "instance_id"),
             name=_optional_string(request, "name"),
             state=request["state"],
@@ -513,27 +557,17 @@ class Runtime:
             raise RobaLoomDelegationError(
                 "native Instance create returned a different instance id"
             )
-        return self.materialize_connection(
-            {
-                **{field: request[field] for field in _DIRECT_CONTEXT_FIELD_ORDER},
-                "instance_id": instance_id,
-            }
-        )
+        return self.materialize_connection({**self._context_parent(request), "instance_id": instance_id})
 
     def handle_instance_delete(self, value: object) -> dict[str, object]:
         request = self.materialize_instance_delete_request(value)
         deleted = self.roba_instance.require("delete")(
-            context_access={
-                "context_locator": request["context_locator"],
-                "token": request["token"],
-            },
+            context_access=self._connection_access(request),
             instance_id=_metadata_string(request, "instance_id"),
             timeout=_metadata_number(request, "timeout"),
         )
         _validate_deleted(deleted, _metadata_string(request, "instance_id"), "Instance")
-        return self.materialize_connection(
-            {field: request[field] for field in _DIRECT_CONTEXT_FIELD_ORDER}
-        )
+        return self.materialize_connection(self._context_parent(request))
 
     def materialize_connection(self, value: object) -> dict[str, object]:
         mapping = _string_mapping(value, "ROBA connection")
@@ -553,6 +587,12 @@ class Runtime:
         elif fields == _INSTANCE_FIELDS:
             result = self.instance_connection.require("execute")(mapping)
             kind = "instance"
+        elif fields == _SOCKET_CONTEXT_FIELDS:
+            result = self.socket_context_connection.require("execute")(mapping)
+            kind = "socket_context"
+        elif fields == _SOCKET_INSTANCE_FIELDS:
+            result = self.socket_instance_connection.require("execute")(mapping)
+            kind = "socket_instance"
         else:
             raise RobaLoomConnectionError(
                 "ROBA connection fields do not match an exact Store variant"
@@ -660,13 +700,20 @@ class Runtime:
         }
 
     def materialize_instance_create_request(self, value: object) -> dict[str, object]:
-        request = self._object_strand(
-            self.instance_create_request, value, "Instance create request"
-        )
-        parent = self.materialize_connection(
-            {field: request[field] for field in _DIRECT_CONTEXT_FIELD_ORDER}
-        )
-        if self._connection_kind(parent) != "direct_context":
+        mapping = _string_mapping(value, "ROBA Instance create request")
+        fields = frozenset(mapping)
+        strands = {
+            _INSTANCE_CREATE_FIELDS: self.instance_create_request,
+            _SOCKET_INSTANCE_CREATE_FIELDS: self.socket_instance_create_request,
+        }
+        strand = strands.get(fields)
+        if strand is None:
+            raise RobaLoomStoreTargetError(
+                "ROBA Instance create request does not match an exact variant"
+            )
+        request = self._object_strand(strand, mapping, "Instance create request")
+        parent = self.materialize_connection(self._context_parent(request))
+        if self._connection_kind(parent) not in {"direct_context", "socket_context"}:
             raise RobaLoomStoreTargetError(
                 "Instance create requires a direct Context parent"
             )
@@ -689,11 +736,19 @@ class Runtime:
         return connection
 
     def materialize_instance_delete_request(self, value: object) -> dict[str, object]:
-        request = self._object_strand(
-            self.instance_delete_request, value, "Instance delete request"
-        )
+        mapping = _string_mapping(value, "ROBA Instance delete request")
+        strands = {
+            _INSTANCE_FIELDS: self.instance_delete_request,
+            _SOCKET_INSTANCE_FIELDS: self.socket_instance_delete_request,
+        }
+        strand = strands.get(frozenset(mapping))
+        if strand is None:
+            raise RobaLoomStoreTargetError(
+                "ROBA Instance delete request does not match an exact variant"
+            )
+        request = self._object_strand(strand, mapping, "Instance delete request")
         connection = self.materialize_connection(request)
-        if self._connection_kind(connection) != "instance":
+        if self._connection_kind(connection) not in {"instance", "socket_instance"}:
             raise RobaLoomStoreTargetError(
                 "Instance delete requires an Instance connection"
             )
@@ -737,7 +792,7 @@ class Runtime:
     def discover_instances(self, value: object) -> list[dict[str, object]]:
         target = self.materialize_store_target(value)
         parent = self._without_target(target)
-        if self._connection_kind(parent) != "direct_context":
+        if self._connection_kind(parent) not in {"direct_context", "socket_context"}:
             raise RobaLoomStoreTargetError(
                 "Instance discovery requires a direct Context connection"
             )
@@ -796,7 +851,7 @@ class Runtime:
 
         principal = self._principal(connection)
         references: list[dict[str, object]] = []
-        if kind == "direct_context":
+        if kind in {"direct_context", "socket_context"}:
             for instance_id in self._data_instance_ids(connection, principal):
                 child = self.materialize_connection(
                     {**connection, "instance_id": instance_id}
@@ -809,7 +864,7 @@ class Runtime:
                     )
                 )
             resource = "context"
-        elif kind == "instance":
+        elif kind in {"instance", "socket_instance"}:
             resource = f"instance:{_metadata_string(connection, 'instance_id')}"
         else:
             raise RobaLoomDataTargetError(
@@ -846,7 +901,7 @@ class Runtime:
         kind = self._connection_kind(connection)
         if kind == "capability":
             return self.discover_contexts(store)
-        if kind == "direct_context":
+        if kind in {"direct_context", "socket_context"}:
             return self.discover_instances(store)
         if kind == "control_context":
             request = self.materialize_context_delete_request(connection)
@@ -857,7 +912,7 @@ class Runtime:
                     request,
                 )
             ]
-        if kind == "instance":
+        if kind in {"instance", "socket_instance"}:
             request = self.materialize_instance_delete_request(connection)
             return [
                 self._reference(
@@ -891,7 +946,7 @@ class Runtime:
         fields = frozenset(mapping)
         if fields == _CONTEXT_CREATE_FIELDS:
             return self.materialize_context_create_request(mapping)
-        if fields == _INSTANCE_CREATE_FIELDS:
+        if fields in {_INSTANCE_CREATE_FIELDS, _SOCKET_INSTANCE_CREATE_FIELDS}:
             return self.materialize_instance_create_request(mapping)
         raise RobaLoomStoreTargetError(
             "ROBA Store create request does not match an exact variant"
@@ -902,9 +957,14 @@ class Runtime:
         fields = frozenset(mapping)
         if fields == _CONTROL_CONTEXT_FIELDS:
             return self.materialize_context_delete_request(mapping)
-        if fields == _INSTANCE_FIELDS:
+        if fields in {_INSTANCE_FIELDS, _SOCKET_INSTANCE_FIELDS}:
             return self.materialize_instance_delete_request(mapping)
-        if fields in {_CONTEXT_DATA_READ_FIELDS, _INSTANCE_DATA_READ_FIELDS}:
+        if fields in {
+            _CONTEXT_DATA_READ_FIELDS,
+            _INSTANCE_DATA_READ_FIELDS,
+            _SOCKET_CONTEXT_DATA_READ_FIELDS,
+            _SOCKET_INSTANCE_DATA_READ_FIELDS,
+        }:
             return self.materialize_data_delete_request(mapping)
         raise RobaLoomStoreTargetError(
             "ROBA Store delete request does not match an exact variant"
@@ -921,6 +981,8 @@ class Runtime:
             variants = {
                 _DIRECT_CONTEXT_FIELDS: self.data_context_list_request,
                 _INSTANCE_FIELDS: self.data_instance_list_request,
+                _SOCKET_CONTEXT_FIELDS: self.data_socket_context_list_request,
+                _SOCKET_INSTANCE_FIELDS: self.data_socket_instance_list_request,
             }
         elif operation in {"read", "delete"}:
             variants = {
@@ -934,11 +996,23 @@ class Runtime:
                     if operation == "read"
                     else self.data_instance_delete_request
                 ),
+                _SOCKET_CONTEXT_DATA_READ_FIELDS: (
+                    self.data_socket_context_read_request
+                    if operation == "read"
+                    else self.data_socket_context_delete_request
+                ),
+                _SOCKET_INSTANCE_DATA_READ_FIELDS: (
+                    self.data_socket_instance_read_request
+                    if operation == "read"
+                    else self.data_socket_instance_delete_request
+                ),
             }
         elif operation == "write":
             variants = {
                 _CONTEXT_DATA_WRITE_FIELDS: self.data_context_write_request,
                 _INSTANCE_DATA_WRITE_FIELDS: self.data_instance_write_request,
+                _SOCKET_CONTEXT_DATA_WRITE_FIELDS: self.data_socket_context_write_request,
+                _SOCKET_INSTANCE_DATA_WRITE_FIELDS: self.data_socket_instance_write_request,
             }
         else:
             raise RobaLoomDataTargetError("unsupported ROBA Data request operation")
@@ -948,14 +1022,7 @@ class Runtime:
                 f"ROBA Data {operation} request does not match an exact variant"
             )
         request = self._object_strand(strand, mapping, f"Data {operation} request")
-        connection_fields = (
-            _INSTANCE_FIELD_ORDER
-            if "instance_id" in request
-            else _DIRECT_CONTEXT_FIELD_ORDER
-        )
-        self.materialize_connection(
-            {field: request[field] for field in connection_fields}
-        )
+        self.materialize_connection(self._request_connection(request))
         return request
 
     def _data_effect(
@@ -964,7 +1031,8 @@ class Runtime:
         request: Mapping[str, object],
     ) -> object:
         scope = "instance" if "instance_id" in request else "context"
-        field = f"{scope}_{operation}"
+        prefix = "socket_" if "token" not in request else ""
+        field = f"{prefix}{scope}_{operation}"
         result = self.data_operations.require("execute")({field: dict(request)})
         if not isinstance(result, Mapping) or set(result) != {field}:
             raise RobaLoomDelegationError(
@@ -976,7 +1044,7 @@ class Runtime:
     def _data_access(request: Mapping[str, object]) -> dict[str, object]:
         return {
             "context_locator": _metadata_string(request, "context_locator"),
-            "token": _metadata_string(request, "token"),
+            "token": Runtime._connection_token(request),
         }
 
     @staticmethod
@@ -1019,10 +1087,7 @@ class Runtime:
 
     def _instances(self, connection: Mapping[str, object]) -> list[dict[str, object]]:
         result = self.roba_instance.require("list")(
-            context_access={
-                "context_locator": _metadata_string(connection, "context_locator"),
-                "token": _metadata_string(connection, "token"),
-            },
+            context_access=self._connection_access(connection),
             timeout=_metadata_number(connection, "timeout"),
         )
         if not isinstance(result, list) or any(
@@ -1035,10 +1100,7 @@ class Runtime:
 
     def _principal(self, connection: Mapping[str, object]) -> dict[str, object]:
         result = self.roba_context_access.require("inspect")(
-            {
-                "context_locator": _metadata_string(connection, "context_locator"),
-                "token": _metadata_string(connection, "token"),
-            },
+            self._connection_access(connection),
             timeout=_metadata_number(connection, "timeout"),
         )
         if not isinstance(result, Mapping) or set(result) != {"context", "principal"}:
@@ -1148,7 +1210,13 @@ class Runtime:
             ):
                 _non_empty_string(value, field, "ROBA capability connection")
             parse_control_locator(f"unix:{value['control_socket']}")
-        if kind in {"control_context", "direct_context", "instance"}:
+        if kind in {
+            "control_context",
+            "direct_context",
+            "instance",
+            "socket_context",
+            "socket_instance",
+        }:
             _non_empty_string(value, "context_id", "ROBA Context connection")
             locator = parse_context_locator(
                 _non_empty_string(value, "context_locator", "ROBA Context connection")
@@ -1162,7 +1230,7 @@ class Runtime:
                 _non_empty_string(value, field, "ROBA control-scoped Context connection")
         if kind in {"direct_context", "instance"}:
             _non_empty_string(value, "token", "ROBA direct Context connection")
-        if kind == "instance":
+        if kind in {"instance", "socket_instance"}:
             _non_empty_string(value, "instance_id", "ROBA Instance connection")
 
     @staticmethod
@@ -1178,6 +1246,10 @@ class Runtime:
             return "direct_context"
         if fields == _INSTANCE_FIELDS:
             return "instance"
+        if fields == _SOCKET_CONTEXT_FIELDS:
+            return "socket_context"
+        if fields == _SOCKET_INSTANCE_FIELDS:
+            return "socket_instance"
         raise RobaLoomConnectionError(
             "ROBA connection fields do not match an exact Store variant"
         )
@@ -1185,6 +1257,44 @@ class Runtime:
     @staticmethod
     def _without_target(value: Mapping[str, object]) -> dict[str, object]:
         return {key: item for key, item in value.items() if key != "target"}
+
+    @staticmethod
+    def _connection_token(value: Mapping[str, object]) -> str | None:
+        if "token" not in value:
+            return None
+        return _metadata_string(value, "token")
+
+    @classmethod
+    def _connection_access(cls, value: Mapping[str, object]) -> dict[str, object]:
+        return {
+            "context_locator": _metadata_string(value, "context_locator"),
+            "token": cls._connection_token(value),
+        }
+
+    @staticmethod
+    def _context_parent(value: Mapping[str, object]) -> dict[str, object]:
+        fields = (
+            _DIRECT_CONTEXT_FIELD_ORDER
+            if "token" in value
+            else _SOCKET_CONTEXT_FIELD_ORDER
+        )
+        return {field: value[field] for field in fields}
+
+    @staticmethod
+    def _request_connection(value: Mapping[str, object]) -> dict[str, object]:
+        if "token" in value:
+            fields = (
+                _INSTANCE_FIELD_ORDER
+                if "instance_id" in value
+                else _DIRECT_CONTEXT_FIELD_ORDER
+            )
+        else:
+            fields = (
+                _SOCKET_INSTANCE_FIELD_ORDER
+                if "instance_id" in value
+                else _SOCKET_CONTEXT_FIELD_ORDER
+            )
+        return {field: value[field] for field in fields}
 
     def _reference(
         self,

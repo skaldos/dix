@@ -16,3 +16,11 @@ handler = "handle_instance_create"
 [fields.instance_delete]
 strand = "instance_delete_request"
 handler = "handle_instance_delete"
+
+[fields.socket_instance_create]
+strand = "socket_instance_create_request"
+handler = "handle_instance_create"
+
+[fields.socket_instance_delete]
+strand = "socket_instance_delete_request"
+handler = "handle_instance_delete"

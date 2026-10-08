@@ -69,6 +69,18 @@ def _instance_connection(tmp_path: Path) -> dict[str, object]:
     return {**_direct_context(tmp_path), "instance_id": "work"}
 
 
+def _socket_context(tmp_path: Path) -> dict[str, object]:
+    return {
+        "context_id": "alpha",
+        "context_locator": f"unix:{tmp_path / 'sockets' / 'reader.sock'}",
+        "timeout": 5.0,
+    }
+
+
+def _socket_instance(tmp_path: Path) -> dict[str, object]:
+    return {**_socket_context(tmp_path), "instance_id": "work"}
+
+
 def _assert_reference(reference: dict[str, object], object_id: str) -> None:
     assert tuple(reference) == ("object_id", "description", "value")
     assert reference["object_id"] == object_id
@@ -201,6 +213,39 @@ def test_capability_offers_daemon_store_and_data_without_reduction(tmp_path: Pat
         _assert_reference(connected[0], "connect")
         assert connected[0]["value"] == selected["value"]
     assert not Path(str(capability["runtime_root"])).exists()
+
+
+@pytest.mark.parametrize("connection", [_socket_context, _socket_instance])
+def test_tokenless_socket_connections_offer_store_and_data_only(
+    tmp_path: Path, connection
+) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    value = connection(tmp_path)
+
+    assert instance.api.require("materialize_connection")(value) == value
+    targets = execute(value, "connection")
+    assert [item["object_id"] for item in targets] == ["store", "data"]
+    assert all("token" not in item["value"] for item in targets)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda value: {**value, "token": None},
+        lambda value: {**value, "token": ""},
+        lambda value: {**value, "extra": True},
+        lambda value: {key: item for key, item in value.items() if key != "timeout"},
+    ],
+)
+def test_tokenless_socket_connections_reject_mixed_or_non_exact_values(
+    tmp_path: Path, change
+) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    value = change(_socket_context(tmp_path))
+
+    with pytest.raises(ValueError):
+        instance.api.require("execute")(value, "connection")
 
 
 @pytest.mark.parametrize(
@@ -549,6 +594,135 @@ def test_real_data_navigation_reuses_connections_and_principal_capabilities(
                 "read",
             ]
             assert mixed_offers[0]["value"]["instance_id"] == "zeta"
+        finally:
+            _cleanup(config)
+
+
+def test_real_tokenless_socket_connections_drive_store_and_data(
+    tmp_path: Path,
+) -> None:
+    from roba import RobaClient, TransportError, create_context
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    with TemporaryDirectory(prefix="d56-") as raw:
+        config = _config(Path(raw), "sc")
+        try:
+            capability = _start_capability(execute, config)
+            created = create_context(
+                context_id="project",
+                control=f"unix:{capability['control_socket']}",
+                control_token=str(capability["control_token"]),
+                env=_environment(config),
+            )
+            owner = RobaClient(env={}, timeout=5.0).context(
+                locator=str(created.direct_locator), token=created.owner_token
+            )
+            owner.set("seed", {"context": True})
+            owner.instance_create(instance_id="work", state={"seed": "instance"})
+
+            context_socket = owner.socket_create(
+                socket_id="context-worker",
+                read=["context"],
+                write=["context"],
+                manage=["context"],
+            )
+            context_connection = {
+                "context_id": "project",
+                "context_locator": context_socket["locator"],
+                "timeout": 5.0,
+            }
+            assert "token" not in context_connection
+            assert [item["object_id"] for item in execute(
+                context_connection, "connection"
+            )] == ["store", "data"]
+
+            def data_offers(connection: dict[str, object]):
+                return execute(
+                    _to_data_connect(execute, connection)["value"], "connect"
+                )
+
+            def effect(
+                connection: dict[str, object],
+                object_id: str,
+                *,
+                key: str = "",
+                value: object = None,
+            ) -> dict[str, object]:
+                request = dict(_select(data_offers(connection), object_id)["value"])
+                if object_id in {"read", "write", "delete"}:
+                    request["key"] = key
+                if object_id == "write":
+                    request["value"] = value
+                return _select(execute(request, object_id), {
+                    "list": "keys",
+                    "read": "value",
+                    "write": "value",
+                    "delete": "deleted",
+                }[object_id])
+
+            context_offers = data_offers(context_connection)
+            assert [item["object_id"] for item in context_offers] == [
+                "list", "read", "write", "delete"
+            ]
+            assert effect(context_connection, "list")["value"] == ["seed"]
+            assert effect(context_connection, "read", key="seed")["value"] == {
+                "context": True
+            }
+            assert effect(
+                context_connection, "write", key="socket", value=["written"]
+            )["value"] == ["written"]
+            assert effect(context_connection, "delete", key="socket")["value"] == "socket"
+
+            store_offers = execute(
+                _to_store_connect(execute, context_connection)["value"], "connect"
+            )
+            assert [item["object_id"] for item in store_offers] == ["create"]
+            create_request = dict(_select(store_offers, "create")["value"])
+            create_request.update(
+                instance_id="socket-created", name="Socket created", state={"ok": True}
+            )
+            created_instance = _select(
+                execute(create_request, "create"), "connection"
+            )["value"]
+            assert created_instance == {
+                **context_connection,
+                "instance_id": "socket-created",
+            }
+            delete_request = _select(
+                execute(
+                    _to_store_connect(execute, created_instance)["value"], "connect"
+                ),
+                "delete",
+            )["value"]
+            assert _select(execute(delete_request, "delete"), "connection")[
+                "value"
+            ] == context_connection
+
+            instance_socket = owner.socket_create(
+                socket_id="instance-worker",
+                read=["instance:work"],
+                write=["instance:work"],
+            )
+            instance_connection = {
+                "context_id": "project",
+                "context_locator": instance_socket["locator"],
+                "timeout": 5.0,
+                "instance_id": "work",
+            }
+            assert [item["object_id"] for item in data_offers(instance_connection)] == [
+                "list", "read", "write", "delete"
+            ]
+            assert effect(instance_connection, "read", key="seed")["value"] == "instance"
+            assert effect(
+                instance_connection, "write", key="socket", value={"ok": True}
+            )["value"] == {"ok": True}
+            assert effect(instance_connection, "delete", key="socket")["value"] == "socket"
+
+            with pytest.raises(TransportError, match="400"):
+                RobaClient(env={}, timeout=5.0).context(
+                    locator=context_socket["locator"], token=created.owner_token
+                ).connect()
         finally:
             _cleanup(config)
 

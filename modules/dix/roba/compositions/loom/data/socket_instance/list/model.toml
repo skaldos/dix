@@ -1,0 +1,13 @@
+name = "RobaSocketInstanceDataListRequest"
+
+[fields.context_id]
+type = "string"
+
+[fields.context_locator]
+type = "string"
+
+[fields.timeout]
+type = "number"
+
+[fields.instance_id]
+type = "string"
