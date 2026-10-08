@@ -159,6 +159,8 @@ def test_roba_loom_exposes_only_recursive_store_surface(tmp_path: Path) -> None:
         "handle_context_create",
         "handle_context_delete",
         "handle_connections",
+        "handle_create_socket",
+        "handle_create_token",
         "handle_instance_create",
         "handle_instance_delete",
         "handle_start",
@@ -167,7 +169,9 @@ def test_roba_loom_exposes_only_recursive_store_surface(tmp_path: Path) -> None:
         "handle_store",
         "materialize_connection",
         "materialize_connection_socket",
+        "materialize_connection_socket_create_request",
         "materialize_connection_token",
+        "materialize_connection_token_create_request",
         "materialize_connections_target",
         "materialize_context_create_request",
         "materialize_context_delete_request",
@@ -910,6 +914,264 @@ def test_connection_inventory_delegates_once_per_native_namespace(
         }
         for call in calls
     )
+
+
+def test_real_scoped_connection_creation_returns_immediately_usable_connections(
+    tmp_path: Path,
+) -> None:
+    from roba import ResourceNotFound, RobaClient, TransportError, create_context
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    with TemporaryDirectory(prefix="d56-") as raw:
+        config = _config(Path(raw), "cc")
+        try:
+            capability = _start_capability(execute, config)
+            created = create_context(
+                context_id="project",
+                control=f"unix:{capability['control_socket']}",
+                control_token=str(capability["control_token"]),
+                env=_environment(config),
+            )
+            parent = {
+                "context_id": "project",
+                "context_locator": str(created.direct_locator),
+                "token": created.owner_token,
+                "timeout": 5.0,
+            }
+            owner = RobaClient(env={}, timeout=5.0).context(
+                locator=str(created.direct_locator), token=created.owner_token
+            )
+            owner.instance_create(instance_id="work", state={"seed": "value"})
+
+            def inventory(connection: dict[str, object]):
+                target = _select(execute(connection, "connection"), "connections")
+                connect = _select(
+                    execute(target["value"], "connections"), "connect"
+                )
+                return execute(connect["value"], "connect")
+
+            def create_connection(
+                connection: dict[str, object],
+                object_id: str,
+                connection_id: str,
+                **capabilities: bool,
+            ) -> dict[str, object]:
+                request = dict(_select(inventory(connection), object_id)["value"])
+                request.update(
+                    connection_id=connection_id,
+                    name=connection_id.replace("-", " ").title(),
+                    **capabilities,
+                )
+                return _select(execute(request, object_id), "connection")["value"]
+
+            context_token = create_connection(
+                parent,
+                "create_token",
+                "context-token",
+                read=True,
+                write=True,
+            )
+            assert set(context_token) == {
+                "context_id", "context_locator", "token", "timeout"
+            }
+            assert context_token["context_locator"] == parent["context_locator"]
+            token_client = owner.with_token(str(context_token["token"]))
+            token_client.set("token", "usable")
+            assert token_client.get("token") == "usable"
+            assert owner.token_info(token_id="context-token")["access"] == {
+                "context": ["read", "write"]
+            }
+
+            context_socket = create_connection(
+                parent,
+                "create_socket",
+                "context-socket",
+                read=True,
+                write=True,
+                manage=True,
+            )
+            assert set(context_socket) == {
+                "context_id", "context_locator", "timeout"
+            }
+            assert owner.socket_info(socket_id="context-socket")["access"] == {
+                "context": ["manage", "read", "write"]
+            }
+            socket_client = RobaClient(env={}, timeout=5.0).context(
+                locator=str(context_socket["context_locator"]), token=None
+            )
+            socket_client.set("socket", {"usable": True})
+            assert socket_client.get("socket") == {"usable": True}
+
+            instance_parent = {**parent, "instance_id": "work"}
+            instance_token = create_connection(
+                instance_parent,
+                "create_token",
+                "instance-token",
+                read=True,
+                write=True,
+            )
+            assert instance_token == {
+                **instance_parent,
+                "token": instance_token["token"],
+            }
+            token_instance = owner.with_token(
+                str(instance_token["token"])
+            ).with_scope("id:work")
+            assert token_instance.get("seed") == "value"
+            token_instance.set("token", 1)
+
+            instance_socket = create_connection(
+                instance_parent,
+                "create_socket",
+                "instance-socket",
+                read=True,
+                write=True,
+            )
+            assert set(instance_socket) == {
+                "context_id", "context_locator", "timeout", "instance_id"
+            }
+            socket_instance = RobaClient(env={}, timeout=5.0).context(
+                locator=str(instance_socket["context_locator"]), token=None,
+                scope="id:work",
+            )
+            assert socket_instance.get("seed") == "value"
+            socket_instance.set("socket", 2)
+
+            current = inventory(parent)
+            existing_token = next(
+                item for item in current
+                if item["object_id"] == "token"
+                and item["value"]["id"] == "context-token"
+            )
+            assert "token" not in existing_token["value"]
+            existing_socket = next(
+                item for item in current
+                if item["object_id"] == "socket"
+                and item["value"]["record"]["id"] == "context-socket"
+            )
+            assert existing_socket["value"]["connection"] == context_socket
+
+            blank = dict(_select(current, "create_token")["value"])
+            blank.update(connection_id="not-created", name="Not created")
+            before = owner.tokens()
+            with pytest.raises(ValueError, match="at least one capability"):
+                execute(blank, "create_token")
+            assert owner.tokens() == before
+            with pytest.raises(ValueError):
+                execute({**blank, "resource": "instance:work"}, "create_token")
+            with pytest.raises(ValueError):
+                execute({**blank, "read": 1}, "create_token")
+
+            collision = {
+                **blank,
+                "connection_id": "context-token",
+                "read": True,
+            }
+            with pytest.raises(TransportError, match="409"):
+                execute(collision, "create_token")
+
+            reader = owner.token_create(token_id="reader", read=["context"])
+            reader_parent = {**parent, "token": reader["token"]}
+            denied = dict(_select(inventory(reader_parent), "create_token")["value"])
+            denied.update(connection_id="denied", read=True)
+            with pytest.raises(TransportError, match="403"):
+                execute(denied, "create_token")
+
+            grantor = owner.token_create(token_id="stale", grant=["context"])
+            stale_parent = {**parent, "token": grantor["token"]}
+            stale = dict(_select(inventory(stale_parent), "create_socket")["value"])
+            stale.update(connection_id="stale-socket", read=True)
+            owner.token_delete(token_id="stale")
+            with pytest.raises(TransportError, match="401"):
+                execute(stale, "create_socket")
+
+            missing_parent = {**parent, "instance_id": "missing"}
+            missing = dict(_select(inventory(missing_parent), "create_token")["value"])
+            missing.update(connection_id="missing", read=True)
+            with pytest.raises((ResourceNotFound, TransportError)):
+                execute(missing, "create_token")
+        finally:
+            _cleanup(config)
+
+
+@pytest.mark.parametrize("principal_type", ["token", "socket"])
+def test_connection_creation_delegates_exactly_once_to_selected_workhorse(
+    tmp_path: Path,
+    principal_type: str,
+) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    calls: list[tuple[str, dict[str, object]]] = []
+    timestamp = "2026-10-08T00:00:00Z"
+
+    class CreateApi:
+        def require(self, function_id: str):
+            assert function_id == "create"
+
+            def invoke(**kwargs):
+                calls.append((function_id, kwargs))
+                record: dict[str, object] = {
+                    "type": principal_type,
+                    "id": kwargs[f"{principal_type}_id"],
+                    "name": kwargs["name"],
+                    "owner": False,
+                    "access": {"context": ["grant", "read"]},
+                    "created_at": timestamp,
+                    "updated_at": timestamp,
+                }
+                if principal_type == "token":
+                    record["token"] = "one-time-secret"
+                else:
+                    record.update(
+                        socket="/tmp/dix-created.sock",
+                        locator="unix:/tmp/dix-created.sock",
+                    )
+                return record
+
+            return invoke
+
+    if principal_type == "token":
+        instance.runtime.roba_token = CreateApi()
+    else:
+        instance.runtime.roba_socket = CreateApi()
+    parent = _direct_context(tmp_path)
+    request = {
+        **parent,
+        "connection_id": "created",
+        "name": "Created",
+        "read": True,
+        "write": False,
+        "manage": False,
+        "grant": True,
+    }
+    result = instance.api.require("execute")(request, f"create_{principal_type}")
+
+    assert len(calls) == 1
+    assert calls[0] == (
+        "create",
+        {
+            "context_access": {
+                "context_locator": parent["context_locator"],
+                "token": parent["token"],
+            },
+            f"{principal_type}_id": "created",
+            "name": "Created",
+            "timeout": 5.0,
+            "read": ["context"],
+            "write": [],
+            "manage": [],
+            "grant": ["context"],
+        },
+    )
+    created = _select(result, "connection")["value"]
+    if principal_type == "token":
+        assert created == {**parent, "token": "one-time-secret"}
+    else:
+        assert created == {
+            "context_id": parent["context_id"],
+            "context_locator": "unix:/tmp/dix-created.sock",
+            "timeout": parent["timeout"],
+        }
 
 
 def test_real_terminal_data_operations_preserve_rights_values_and_topology(

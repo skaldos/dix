@@ -1,0 +1,34 @@
+name = "RobaTokenInstanceConnectionCreateRequest"
+
+[fields.context_id]
+type = "string"
+
+[fields.context_locator]
+type = "string"
+
+[fields.token]
+type = "string"
+
+[fields.timeout]
+type = "number"
+
+[fields.instance_id]
+type = "string"
+
+[fields.connection_id]
+type = "string"
+
+[fields.name]
+type = "string"
+
+[fields.read]
+type = "boolean"
+
+[fields.write]
+type = "boolean"
+
+[fields.manage]
+type = "boolean"
+
+[fields.grant]
+type = "boolean"

@@ -65,6 +65,22 @@ config = { spec = "connections/socket/target/strand.toml" }
 use = "dix/norn/strand"
 config = { spec = "connections/create/strand.toml" }
 
+[compositions.connection_token_context_create_request]
+use = "dix/norn/strand"
+config = { spec = "connections/create/token/context/strand.toml" }
+
+[compositions.connection_token_instance_create_request]
+use = "dix/norn/strand"
+config = { spec = "connections/create/token/instance/strand.toml" }
+
+[compositions.connection_socket_context_create_request]
+use = "dix/norn/strand"
+config = { spec = "connections/create/socket/context/strand.toml" }
+
+[compositions.connection_socket_instance_create_request]
+use = "dix/norn/strand"
+config = { spec = "connections/create/socket/instance/strand.toml" }
+
 [compositions.connect]
 use = "dix/norn/strand"
 config = { spec = "store/target/strand.toml" }
@@ -217,6 +233,10 @@ config = { model = "store/operations.knot.toml" }
 use = "dix/norn/knot"
 config = { model = "data/operations.knot.toml" }
 
+[compositions.connection_operations]
+use = "dix/norn/knot"
+config = { model = "connections/operations.knot.toml" }
+
 [compositions.object_reference]
 use = "dix/norn/object_reference"
 
@@ -259,6 +279,12 @@ description = "Add the local Data target marker to one Data-capable connection."
 
 [functions.handle_connections]
 description = "Add the local Connections target marker to one token-based direct connection."
+
+[functions.handle_create_token]
+description = "Create one target-bound native ROBA token and return its canonical connection."
+
+[functions.handle_create_socket]
+description = "Create one target-bound native ROBA socket and return its canonical connection."
 
 [functions.handle_data_list]
 description = "List only keys in one authorized Context or Instance Data scope."
@@ -313,6 +339,12 @@ description = "Materialize one public terminal ROBA token record."
 
 [functions.materialize_connection_socket]
 description = "Materialize one public ROBA socket record and tokenless connection."
+
+[functions.materialize_connection_token_create_request]
+description = "Materialize one exact target-bound ROBA token create request."
+
+[functions.materialize_connection_socket_create_request]
+description = "Materialize one exact target-bound ROBA socket create request."
 
 [functions.materialize_data_list_request]
 description = "Materialize one exact Context or Instance Data list request."

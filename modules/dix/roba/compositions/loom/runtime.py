@@ -111,6 +111,16 @@ _SOCKET_CONTEXT_DATA_READ_FIELDS = _SOCKET_CONTEXT_FIELDS | {"key"}
 _SOCKET_CONTEXT_DATA_WRITE_FIELDS = _SOCKET_CONTEXT_DATA_READ_FIELDS | {"value"}
 _SOCKET_INSTANCE_DATA_READ_FIELDS = _SOCKET_INSTANCE_FIELDS | {"key"}
 _SOCKET_INSTANCE_DATA_WRITE_FIELDS = _SOCKET_INSTANCE_DATA_READ_FIELDS | {"value"}
+_CONNECTION_CREATE_FIELDS = {
+    "connection_id",
+    "name",
+    "read",
+    "write",
+    "manage",
+    "grant",
+}
+_CONTEXT_CONNECTION_CREATE_FIELDS = _DIRECT_CONTEXT_FIELDS | _CONNECTION_CREATE_FIELDS
+_INSTANCE_CONNECTION_CREATE_FIELDS = _INSTANCE_FIELDS | _CONNECTION_CREATE_FIELDS
 
 
 class Runtime:
@@ -125,8 +135,13 @@ class Runtime:
         connect: Api,
         connection: Api,
         connection_create_request: Api,
+        connection_operations: Api,
+        connection_socket_context_create_request: Api,
+        connection_socket_instance_create_request: Api,
         connection_socket_record: Api,
         connection_socket_target: Api,
+        connection_token_context_create_request: Api,
+        connection_token_instance_create_request: Api,
         connection_token_record: Api,
         connections: Api,
         context_create_request: Api,
@@ -187,8 +202,21 @@ class Runtime:
     ) -> None:
         self.capability_connection = capability_connection
         self.connection_create_request = connection_create_request
+        self.connection_operations = connection_operations
+        self.connection_socket_context_create_request = (
+            connection_socket_context_create_request
+        )
+        self.connection_socket_instance_create_request = (
+            connection_socket_instance_create_request
+        )
         self.connection_socket_record = connection_socket_record
         self.connection_socket_target = connection_socket_target
+        self.connection_token_context_create_request = (
+            connection_token_context_create_request
+        )
+        self.connection_token_instance_create_request = (
+            connection_token_instance_create_request
+        )
         self.connection_token_record = connection_token_record
         self.connections = connections
         self.context_create_request = context_create_request
@@ -334,6 +362,26 @@ class Runtime:
                     socket_target["connection"],
                 )
             ]
+        if object_id in {"create_token", "create_socket"}:
+            materializer = (
+                self.materialize_connection_token_create_request
+                if object_id == "create_token"
+                else self.materialize_connection_socket_create_request
+            )
+            request = materializer(value)
+            scope = "instance" if "instance_id" in request else "context"
+            principal = "token" if object_id == "create_token" else "socket"
+            connection = self._connection_effect(
+                f"{scope}_{principal}_create",
+                request,
+            )
+            return [
+                self._reference(
+                    "connection",
+                    f"Use the newly created target-bound ROBA {principal} connection.",
+                    connection,
+                )
+            ]
         if object_id == "create":
             request = self._materialize_create_request(value)
             fields = frozenset(request)
@@ -461,6 +509,65 @@ class Runtime:
         return self.materialize_connections_target(
             {**connection, "target": "connections"}
         )
+
+    def handle_create_token(self, value: object) -> dict[str, object]:
+        request = self.materialize_connection_token_create_request(value)
+        resource, capabilities = self._connection_create_capabilities(request)
+        created = self.roba_token.require("create")(
+            context_access=self._connection_access(request),
+            token_id=_non_empty_string(
+                request, "connection_id", "ROBA token create request"
+            ),
+            name=_optional_string(request, "name"),
+            timeout=_metadata_number(request, "timeout"),
+            **capabilities,
+        )
+        if not isinstance(created, Mapping):
+            raise RobaLoomDelegationError(
+                "native ROBA token create must return a mapping"
+            )
+        secret = _non_empty_string(created, "token", "ROBA token create result")
+        record = self.materialize_connection_token(
+            {key: item for key, item in created.items() if key != "token"}
+        )
+        self._validate_created_principal(record, request, resource)
+        connection = {
+            **self._context_parent(request),
+            "token": secret,
+        }
+        if "instance_id" in request:
+            connection["instance_id"] = request["instance_id"]
+        return self.materialize_connection(connection)
+
+    def handle_create_socket(self, value: object) -> dict[str, object]:
+        request = self.materialize_connection_socket_create_request(value)
+        resource, capabilities = self._connection_create_capabilities(request)
+        created = self.roba_socket.require("create")(
+            context_access=self._connection_access(request),
+            socket_id=_non_empty_string(
+                request, "connection_id", "ROBA socket create request"
+            ),
+            name=_optional_string(request, "name"),
+            timeout=_metadata_number(request, "timeout"),
+            **capabilities,
+        )
+        if not isinstance(created, Mapping):
+            raise RobaLoomDelegationError(
+                "native ROBA socket create must return a mapping"
+            )
+        record = self._object_strand(
+            self.connection_socket_record, created, "public socket create result"
+        )
+        self._validate_principal_record(record, "socket")
+        self._validate_created_principal(record, request, resource)
+        connection = {
+            "context_id": request["context_id"],
+            "context_locator": record["locator"],
+            "timeout": request["timeout"],
+        }
+        if "instance_id" in request:
+            connection["instance_id"] = request["instance_id"]
+        return self.materialize_connection(connection)
 
     def handle_data_list(self, value: object) -> list[str]:
         request = self.materialize_data_list_request(value)
@@ -749,6 +856,18 @@ class Runtime:
                 "ROBA socket target locator does not match its public record"
             )
         return {"record": record, "connection": connection}
+
+    def materialize_connection_token_create_request(
+        self,
+        value: object,
+    ) -> dict[str, object]:
+        return self._materialize_connection_create_request(value, "token")
+
+    def materialize_connection_socket_create_request(
+        self,
+        value: object,
+    ) -> dict[str, object]:
+        return self._materialize_connection_create_request(value, "socket")
 
     def materialize_data_list_request(self, value: object) -> dict[str, object]:
         return self._materialize_data_request(value, "list")
@@ -1142,6 +1261,57 @@ class Runtime:
             "ROBA Store create request does not match an exact variant"
         )
 
+    def _materialize_connection_create_request(
+        self,
+        value: object,
+        principal_type: str,
+    ) -> dict[str, object]:
+        mapping = _string_mapping(value, f"ROBA {principal_type} create request")
+        fields = frozenset(mapping)
+        if principal_type == "token":
+            strands = {
+                _CONTEXT_CONNECTION_CREATE_FIELDS: (
+                    self.connection_token_context_create_request
+                ),
+                _INSTANCE_CONNECTION_CREATE_FIELDS: (
+                    self.connection_token_instance_create_request
+                ),
+            }
+        elif principal_type == "socket":
+            strands = {
+                _CONTEXT_CONNECTION_CREATE_FIELDS: (
+                    self.connection_socket_context_create_request
+                ),
+                _INSTANCE_CONNECTION_CREATE_FIELDS: (
+                    self.connection_socket_instance_create_request
+                ),
+            }
+        else:
+            raise RobaLoomConnectionsError(
+                "unsupported ROBA connection principal type"
+            )
+        strand = strands.get(fields)
+        if strand is None:
+            raise RobaLoomConnectionsError(
+                f"ROBA {principal_type} create request does not match an exact variant"
+            )
+        request = self._object_strand(
+            strand,
+            mapping,
+            f"{principal_type} create request",
+        )
+        parent = self.materialize_connection(self._request_connection(request))
+        if self._connection_kind(parent) not in {"direct_context", "instance"}:
+            raise RobaLoomConnectionsError(
+                "ROBA connection create requires a token-based direct parent"
+            )
+        _non_empty_string(
+            request, "connection_id", f"ROBA {principal_type} create request"
+        )
+        _optional_string(request, "name")
+        self._connection_create_capabilities(request)
+        return request
+
     def _materialize_delete_request(self, value: object) -> dict[str, object]:
         mapping = _string_mapping(value, "ROBA Store delete request")
         fields = frozenset(mapping)
@@ -1399,6 +1569,48 @@ class Runtime:
             {"record": record, "connection": connection_value}
         )
 
+    def _connection_create_capabilities(
+        self,
+        request: Mapping[str, object],
+    ) -> tuple[str, dict[str, list[str]]]:
+        resource = self._connection_resource(request)
+        capabilities: dict[str, list[str]] = {}
+        selected = False
+        for capability in ("read", "write", "manage", "grant"):
+            enabled = request.get(capability)
+            if type(enabled) is not bool:
+                raise RobaLoomConnectionsError(
+                    "ROBA connection create capabilities must be booleans"
+                )
+            capabilities[capability] = [resource] if enabled else []
+            selected = selected or enabled
+        if not selected:
+            raise RobaLoomConnectionsError(
+                "ROBA connection create requires at least one capability"
+            )
+        return resource, capabilities
+
+    @staticmethod
+    def _validate_created_principal(
+        record: Mapping[str, object],
+        request: Mapping[str, object],
+        resource: str,
+    ) -> None:
+        if record.get("id") != request.get("connection_id"):
+            raise RobaLoomDelegationError(
+                "native ROBA principal create returned a different id"
+            )
+        expected = [
+            capability
+            for capability in ("grant", "manage", "read", "write")
+            if request.get(capability) is True
+        ]
+        access = record.get("access")
+        if access != {resource: expected}:
+            raise RobaLoomDelegationError(
+                "native ROBA principal create returned different target capabilities"
+            )
+
     @staticmethod
     def _validate_principal_record(
         record: Mapping[str, object],
@@ -1645,6 +1857,20 @@ class Runtime:
             )
         connection = result[field]
         return self.materialize_connection(connection)
+
+    def _connection_effect(
+        self,
+        field: str,
+        request: Mapping[str, object],
+    ) -> dict[str, object]:
+        result = self.connection_operations.require("execute")(
+            {field: dict(request)}
+        )
+        if not isinstance(result, Mapping) or set(result) != {field}:
+            raise RobaLoomDelegationError(
+                "ROBA connection operation must return exactly its selected field"
+            )
+        return self.materialize_connection(result[field])
 
     @staticmethod
     def _running(request: Mapping[str, object]) -> bool:

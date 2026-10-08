@@ -1,0 +1,18 @@
+[knot]
+id = "connection_operations"
+
+[fields.context_token_create]
+strand = "connection_token_context_create_request"
+handler = "handle_create_token"
+
+[fields.instance_token_create]
+strand = "connection_token_instance_create_request"
+handler = "handle_create_token"
+
+[fields.context_socket_create]
+strand = "connection_socket_context_create_request"
+handler = "handle_create_socket"
+
+[fields.instance_socket_create]
+strand = "connection_socket_instance_create_request"
+handler = "handle_create_socket"
