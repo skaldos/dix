@@ -1,0 +1,16 @@
+name = "RobaContextDataDeleteRequest"
+
+[fields.context_id]
+type = "string"
+
+[fields.context_locator]
+type = "string"
+
+[fields.token]
+type = "string"
+
+[fields.timeout]
+type = "number"
+
+[fields.key]
+type = "string"

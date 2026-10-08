@@ -29,6 +29,14 @@ class RobaLoomStoreDiscoveryError(ValueError):
     """Raised when native topology cannot form exact Store connections."""
 
 
+class RobaLoomDataTargetError(ValueError):
+    """Raised when a recursive ROBA Data target or request is invalid."""
+
+
+class RobaLoomDataDiscoveryError(ValueError):
+    """Raised when authenticated Data discovery violates its public contract."""
+
+
 class RobaLoomDelegationError(RuntimeError):
     """Raised when an owner-local Loom dependency violates its closed contract."""
 
@@ -78,6 +86,10 @@ _INSTANCE_FIELD_ORDER = _DIRECT_CONTEXT_FIELD_ORDER + ("instance_id",)
 _INSTANCE_FIELDS = frozenset(_INSTANCE_FIELD_ORDER)
 _CONTEXT_CREATE_FIELDS = _CAPABILITY_FIELDS | {"context_id", "name"}
 _INSTANCE_CREATE_FIELDS = _DIRECT_CONTEXT_FIELDS | {"instance_id", "name", "state"}
+_CONTEXT_DATA_READ_FIELDS = _DIRECT_CONTEXT_FIELDS | {"key"}
+_CONTEXT_DATA_WRITE_FIELDS = _CONTEXT_DATA_READ_FIELDS | {"value"}
+_INSTANCE_DATA_READ_FIELDS = _INSTANCE_FIELDS | {"key"}
+_INSTANCE_DATA_WRITE_FIELDS = _INSTANCE_DATA_READ_FIELDS | {"value"}
 
 
 class Runtime:
@@ -95,6 +107,17 @@ class Runtime:
         context_delete_request: Api,
         control_context_connection: Api,
         create: Api,
+        data: Api,
+        data_context_delete_request: Api,
+        data_context_list_request: Api,
+        data_context_read_request: Api,
+        data_context_write_request: Api,
+        data_instance_delete_request: Api,
+        data_instance_list_request: Api,
+        data_instance_read_request: Api,
+        data_instance_write_request: Api,
+        data_request: Api,
+        data_target: Api,
         daemon: Api,
         daemon_config: Api,
         daemon_status: Api,
@@ -108,6 +131,8 @@ class Runtime:
         object_reference: Api,
         operations: Api,
         roba_context: Api,
+        roba_context_access: Api,
+        roba_data: Api,
         roba_daemon: Api,
         roba_instance: Api,
         routing: Api,
@@ -120,6 +145,15 @@ class Runtime:
         self.context_create_request = context_create_request
         self.context_delete_request = context_delete_request
         self.control_context_connection = control_context_connection
+        self.data_context_delete_request = data_context_delete_request
+        self.data_context_list_request = data_context_list_request
+        self.data_context_read_request = data_context_read_request
+        self.data_context_write_request = data_context_write_request
+        self.data_instance_delete_request = data_instance_delete_request
+        self.data_instance_list_request = data_instance_list_request
+        self.data_instance_read_request = data_instance_read_request
+        self.data_instance_write_request = data_instance_write_request
+        self.data_target = data_target
         self.daemon_config = daemon_config
         self.daemon_status = daemon_status
         self.daemon_target = daemon_target
@@ -131,6 +165,8 @@ class Runtime:
         self.object_reference = object_reference
         self.operations = operations
         self.roba_context = roba_context
+        self.roba_context_access = roba_context_access
+        self.roba_data = roba_data
         self.roba_daemon = roba_daemon
         self.roba_instance = roba_instance
         self.routing = routing
@@ -155,16 +191,25 @@ class Runtime:
                     self._validated_references(self._loom(connection, object_id))
                 )
             if kind != "basic":
-                routed = self.routing.require("execute")({"store": connection})
-                if not isinstance(routed, Mapping) or set(routed) != {"store"}:
+                routed = self.routing.require("execute")(
+                    {"store": connection, "data": connection}
+                )
+                if not isinstance(routed, Mapping) or set(routed) != {"store", "data"}:
                     raise RobaLoomDelegationError(
-                        "ROBA Loom routing must return exactly one Store target"
+                        "ROBA Loom routing must return Store and Data targets"
                     )
                 references.append(
                     self._reference(
                         "store",
                         "Use the Store scope carried by this ROBA connection.",
                         routed["store"],
+                    )
+                )
+                references.append(
+                    self._reference(
+                        "data",
+                        "Use the Data scope carried by this ROBA connection.",
+                        routed["data"],
                     )
                 )
             return references
@@ -180,11 +225,19 @@ class Runtime:
                 self._loom(store_target, object_id)
             )
             return [item for item in references if item["object_id"] == "connect"]
+        if object_id == "data":
+            data_target = self.materialize_data_target(value)
+            references = self._validated_references(
+                self._loom(data_target, object_id)
+            )
+            return [item for item in references if item["object_id"] == "connect"]
         if object_id == "connect":
             target = self._materialize_target(value)
             if target["target"] == "daemon":
                 return self._daemon_offers(target)
-            return self._store_offers(target)
+            if target["target"] == "store":
+                return self._store_offers(target)
+            return self.discover_data(target)
         if object_id == "create":
             request = self._materialize_create_request(value)
             field = (
@@ -202,6 +255,11 @@ class Runtime:
             ]
         if object_id == "delete":
             request = self._materialize_delete_request(value)
+            if frozenset(request) in {
+                _CONTEXT_DATA_READ_FIELDS,
+                _INSTANCE_DATA_READ_FIELDS,
+            }:
+                return self._validated_references(self._loom(request, object_id))
             field = (
                 "context_delete"
                 if frozenset(request) == _CONTROL_CONTEXT_FIELDS
@@ -215,6 +273,15 @@ class Runtime:
                     connection,
                 )
             ]
+        if object_id == "list":
+            request = self.materialize_data_list_request(value)
+            return self._validated_references(self._loom(request, object_id))
+        if object_id == "read":
+            request = self.materialize_data_read_request(value)
+            return self._validated_references(self._loom(request, object_id))
+        if object_id == "write":
+            request = self.materialize_data_write_request(value)
+            return self._validated_references(self._loom(request, object_id))
         if object_id in {"start", "status", "stop"}:
             request = self._request(value)
             running = self._running(request)
@@ -246,6 +313,14 @@ class Runtime:
                 "ROBA Store target requires Control or direct Context authority"
             )
         return self.materialize_store_target({**connection, "target": "store"})
+
+    def handle_data(self, value: object) -> dict[str, object]:
+        connection = self.materialize_connection(value)
+        if self._connection_kind(connection) == "basic":
+            raise RobaLoomDataTargetError(
+                "ROBA Data target requires Control or direct Context authority"
+            )
+        return self.materialize_data_target({**connection, "target": "data"})
 
     def handle_start(self, value: object) -> dict[str, object]:
         request = self._request(value)
@@ -425,6 +500,33 @@ class Runtime:
             )
         return {**connection, "target": "store"}
 
+    def materialize_data_target(self, value: object) -> dict[str, object]:
+        materialized = self._object_strand(self.data_target, value, "Data target")
+        if materialized.get("target") != "data":
+            raise RobaLoomDataTargetError(
+                "ROBA Data target must be exactly 'data'"
+            )
+        connection = self.materialize_connection(
+            {key: item for key, item in materialized.items() if key != "target"}
+        )
+        if self._connection_kind(connection) == "basic":
+            raise RobaLoomDataTargetError(
+                "ROBA Data target requires Control or direct Context authority"
+            )
+        return {**connection, "target": "data"}
+
+    def materialize_data_list_request(self, value: object) -> dict[str, object]:
+        return self._materialize_data_request(value, "list")
+
+    def materialize_data_read_request(self, value: object) -> dict[str, object]:
+        return self._materialize_data_request(value, "read")
+
+    def materialize_data_write_request(self, value: object) -> dict[str, object]:
+        return self._materialize_data_request(value, "write")
+
+    def materialize_data_delete_request(self, value: object) -> dict[str, object]:
+        return self._materialize_data_request(value, "delete")
+
     def materialize_context_create_request(self, value: object) -> dict[str, object]:
         request = self._object_strand(
             self.context_create_request, value, "Context create request"
@@ -556,6 +658,70 @@ class Runtime:
         )
         return references
 
+    def discover_data(self, value: object) -> list[dict[str, object]]:
+        target = self.materialize_data_target(value)
+        connection = self._without_target(target)
+        kind = self._connection_kind(connection)
+        if kind == "capability":
+            projected = [
+                self._project_control_context(target, item)
+                for item in self._contexts(target)
+            ]
+            projected.sort(key=lambda item: item["context_id"])
+            return [
+                self._reference(
+                    "connection",
+                    f"Use ROBA Context Data {_metadata_string(item, 'context_id')}.",
+                    item,
+                )
+                for item in projected
+            ]
+        if kind == "control_context":
+            return []
+
+        principal = self._principal(connection)
+        references: list[dict[str, object]] = []
+        if kind == "direct_context":
+            for instance_id in self._data_instance_ids(connection, principal):
+                child = self.materialize_connection(
+                    {**connection, "instance_id": instance_id}
+                )
+                references.append(
+                    self._reference(
+                        "connection",
+                        f"Use ROBA Instance Data {instance_id}.",
+                        child,
+                    )
+                )
+            resource = "context"
+        elif kind == "instance":
+            resource = f"instance:{_metadata_string(connection, 'instance_id')}"
+        else:
+            raise RobaLoomDataTargetError(
+                "unsupported ROBA Data connection variant"
+            )
+
+        capabilities = self._data_capabilities(principal, resource)
+        for object_id in ("list", "read", "write", "delete"):
+            required = "read" if object_id in {"list", "read"} else "write"
+            if required not in capabilities:
+                continue
+            request_value: dict[str, object] = dict(connection)
+            if object_id in {"read", "write", "delete"}:
+                request_value["key"] = ""
+            if object_id == "write":
+                request_value["value"] = None
+            materializer = getattr(self, f"materialize_data_{object_id}_request")
+            request = materializer(request_value)
+            references.append(
+                self._reference(
+                    object_id,
+                    f"{object_id.capitalize()} ROBA Data in the selected scope.",
+                    request,
+                )
+            )
+        return references
+
     def materialize_status(self, value: object) -> dict[str, object]:
         return self._object_strand(self.daemon_status, value, "daemon status")
 
@@ -601,6 +767,8 @@ class Runtime:
             return self.materialize_daemon_target(materialized)
         if marker == "store":
             return self.materialize_store_target(materialized)
+        if marker == "data":
+            return self.materialize_data_target(materialized)
         raise RobaLoomTargetDispatchError("unsupported ROBA target marker")
 
     def _materialize_create_request(self, value: object) -> dict[str, object]:
@@ -621,9 +789,59 @@ class Runtime:
             return self.materialize_context_delete_request(mapping)
         if fields == _INSTANCE_FIELDS:
             return self.materialize_instance_delete_request(mapping)
+        if fields in {_CONTEXT_DATA_READ_FIELDS, _INSTANCE_DATA_READ_FIELDS}:
+            return self.materialize_data_delete_request(mapping)
         raise RobaLoomStoreTargetError(
             "ROBA Store delete request does not match an exact variant"
         )
+
+    def _materialize_data_request(
+        self,
+        value: object,
+        operation: str,
+    ) -> dict[str, object]:
+        mapping = _string_mapping(value, f"ROBA Data {operation} request")
+        fields = frozenset(mapping)
+        if operation == "list":
+            variants = {
+                _DIRECT_CONTEXT_FIELDS: self.data_context_list_request,
+                _INSTANCE_FIELDS: self.data_instance_list_request,
+            }
+        elif operation in {"read", "delete"}:
+            variants = {
+                _CONTEXT_DATA_READ_FIELDS: (
+                    self.data_context_read_request
+                    if operation == "read"
+                    else self.data_context_delete_request
+                ),
+                _INSTANCE_DATA_READ_FIELDS: (
+                    self.data_instance_read_request
+                    if operation == "read"
+                    else self.data_instance_delete_request
+                ),
+            }
+        elif operation == "write":
+            variants = {
+                _CONTEXT_DATA_WRITE_FIELDS: self.data_context_write_request,
+                _INSTANCE_DATA_WRITE_FIELDS: self.data_instance_write_request,
+            }
+        else:
+            raise RobaLoomDataTargetError("unsupported ROBA Data request operation")
+        strand = variants.get(fields)
+        if strand is None:
+            raise RobaLoomDataTargetError(
+                f"ROBA Data {operation} request does not match an exact variant"
+            )
+        request = self._object_strand(strand, mapping, f"Data {operation} request")
+        connection_fields = (
+            _INSTANCE_FIELD_ORDER
+            if "instance_id" in request
+            else _DIRECT_CONTEXT_FIELD_ORDER
+        )
+        self.materialize_connection(
+            {field: request[field] for field in connection_fields}
+        )
+        return request
 
     def _target_config(self, value: Mapping[str, object]) -> dict[str, object]:
         target = self.materialize_daemon_target(value)
@@ -669,6 +887,87 @@ class Runtime:
                 "ROBA Instance discovery must return metadata mappings"
             )
         return result
+
+    def _principal(self, connection: Mapping[str, object]) -> dict[str, object]:
+        result = self.roba_context_access.require("inspect")(
+            {
+                "context_locator": _metadata_string(connection, "context_locator"),
+                "token": _metadata_string(connection, "token"),
+            },
+            timeout=_metadata_number(connection, "timeout"),
+        )
+        if not isinstance(result, Mapping) or set(result) != {"context", "principal"}:
+            raise RobaLoomDataDiscoveryError(
+                "authenticated Context inspection must return context and principal"
+            )
+        context = result["context"]
+        principal = result["principal"]
+        if not isinstance(context, Mapping) or not isinstance(principal, Mapping):
+            raise RobaLoomDataDiscoveryError(
+                "authenticated Context inspection payloads must be mappings"
+            )
+        if context.get("id") != connection.get("context_id"):
+            raise RobaLoomDataDiscoveryError(
+                "authenticated Context id does not match the Data connection"
+            )
+        owner = principal.get("owner")
+        access = principal.get("access")
+        if type(owner) is not bool or not isinstance(access, Mapping):
+            raise RobaLoomDataDiscoveryError(
+                "authenticated principal must expose owner and access"
+            )
+        for resource, capabilities in access.items():
+            if not isinstance(resource, str) or not isinstance(capabilities, list) or any(
+                capability not in {"read", "write", "manage", "grant"}
+                for capability in capabilities
+            ):
+                raise RobaLoomDataDiscoveryError(
+                    "authenticated principal access is invalid"
+                )
+        return dict(principal)
+
+    def _data_instance_ids(
+        self,
+        connection: Mapping[str, object],
+        principal: Mapping[str, object],
+    ) -> list[str]:
+        access = principal["access"]
+        assert isinstance(access, Mapping)
+        explicit = {
+            resource.removeprefix("instance:")
+            for resource, capabilities in access.items()
+            if isinstance(resource, str)
+            and resource.startswith("instance:")
+            and isinstance(capabilities, list)
+            and ({"read", "write"} & set(capabilities))
+        }
+        if principal["owner"] is True:
+            explicit.update(
+                _metadata_string(item, "id") for item in self._instances(connection)
+            )
+        elif "read" in self._data_capabilities(principal, "context"):
+            visible = {
+                _metadata_string(item, "id") for item in self._instances(connection)
+            }
+            explicit.intersection_update(visible)
+        return sorted(explicit)
+
+    @staticmethod
+    def _data_capabilities(
+        principal: Mapping[str, object],
+        resource: str,
+    ) -> frozenset[str]:
+        if principal.get("owner") is True:
+            return frozenset({"read", "write"})
+        access = principal.get("access")
+        if not isinstance(access, Mapping):
+            return frozenset()
+        capabilities = access.get(resource, [])
+        if not isinstance(capabilities, list):
+            return frozenset()
+        return frozenset(
+            item for item in capabilities if item in {"read", "write"}
+        )
 
     def _project_control_context(
         self,
@@ -791,9 +1090,13 @@ class Runtime:
             "connection": self.materialize_connection,
             "daemon": self.materialize_daemon_target,
             "store": self.materialize_store_target,
+            "data": self.materialize_data_target,
             "connect": self._materialize_target,
             "create": self._materialize_create_request,
             "delete": self._materialize_delete_request,
+            "list": self.materialize_data_list_request,
+            "read": self.materialize_data_read_request,
+            "write": self.materialize_data_write_request,
             "start": self._request,
             "status": self._request,
             "stop": self._request,

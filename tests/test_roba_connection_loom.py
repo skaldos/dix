@@ -115,6 +115,11 @@ def _to_store_connect(execute, connection: dict[str, object]) -> dict[str, objec
     return _select(execute(store["value"], "store"), "connect")
 
 
+def _to_data_connect(execute, connection: dict[str, object]) -> dict[str, object]:
+    data = _select(execute(connection, "connection"), "data")
+    return _select(execute(data["value"], "data"), "connect")
+
+
 def _start_capability(execute, config: dict[str, object]) -> dict[str, object]:
     connection = _select(execute(config), "connection")
     connect = _to_daemon_connect(execute, connection["value"])
@@ -129,9 +134,11 @@ def test_roba_loom_exposes_only_recursive_store_surface(tmp_path: Path) -> None:
 
     assert {item.id for item in instance.api.functions()} == {
         "discover_contexts",
+        "discover_data",
         "discover_instances",
         "execute",
         "handle_daemon",
+        "handle_data",
         "handle_context_create",
         "handle_context_delete",
         "handle_instance_create",
@@ -144,6 +151,11 @@ def test_roba_loom_exposes_only_recursive_store_surface(tmp_path: Path) -> None:
         "materialize_context_create_request",
         "materialize_context_delete_request",
         "materialize_daemon_target",
+        "materialize_data_delete_request",
+        "materialize_data_list_request",
+        "materialize_data_read_request",
+        "materialize_data_target",
+        "materialize_data_write_request",
         "materialize_instance_create_request",
         "materialize_instance_delete_request",
         "materialize_store_target",
@@ -169,15 +181,16 @@ def test_basic_connection_preserves_daemon_path_without_store(tmp_path: Path) ->
     assert not Path(str(config["runtime_root"])).exists()
 
 
-def test_capability_offers_daemon_and_store_without_reduction(tmp_path: Path) -> None:
+def test_capability_offers_daemon_store_and_data_without_reduction(tmp_path: Path) -> None:
     _modules, _compositions, instance = _graph(tmp_path)
     execute = instance.api.require("execute")
     capability = _capability(tmp_path)
 
     targets = execute(capability, "connection")
-    assert [item["object_id"] for item in targets] == ["daemon", "store"]
+    assert [item["object_id"] for item in targets] == ["daemon", "store", "data"]
     assert targets[0]["value"] == {**capability, "target": "daemon"}
     assert targets[1]["value"] == {**capability, "target": "store"}
+    assert targets[2]["value"] == {**capability, "target": "data"}
     for selected in targets:
         connected = execute(selected["value"], selected["object_id"])
         assert len(connected) == 1
@@ -201,7 +214,7 @@ def test_selected_store_connection_offers_only_delete(
     value = connection(tmp_path)
 
     targets = execute(value, "connection")
-    assert [item["object_id"] for item in targets] == ["store"]
+    assert [item["object_id"] for item in targets] == ["store", "data"]
     connect = _select(execute(targets[0]["value"], "store"), "connect")
     offers = execute(connect["value"], "connect")
     assert [item["object_id"] for item in offers] == ["delete"]
@@ -218,6 +231,10 @@ def test_basic_connection_cannot_force_store_target(tmp_path: Path) -> None:
         execute({**config, "target": "store"}, "store")
     with pytest.raises(ValueError, match="Store target requires"):
         execute({**config, "target": "store"}, "connect")
+    with pytest.raises(ValueError, match="Data target requires"):
+        execute({**config, "target": "data"}, "data")
+    with pytest.raises(ValueError, match="Data target requires"):
+        execute({**config, "target": "data"}, "connect")
 
 
 @pytest.mark.parametrize(
@@ -388,6 +405,146 @@ def test_real_store_discovery_traverses_contexts_and_instances(tmp_path: Path) -
             assert [item["object_id"] for item in execute(
                 _to_store_connect(execute, instances[0]["value"])["value"], "connect"
             )] == ["delete"]
+        finally:
+            _cleanup(config)
+
+
+def test_real_data_navigation_reuses_connections_and_principal_capabilities(
+    tmp_path: Path,
+) -> None:
+    from roba import RobaClient, create_context
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    with TemporaryDirectory(prefix="dix-data-nav-") as raw:
+        config = _config(Path(raw), "data-nav")
+        try:
+            capability = _start_capability(execute, config)
+            environment = _environment(config)
+            zeta = create_context(
+                context_id="zeta",
+                control=f"unix:{capability['control_socket']}",
+                control_token=str(capability["control_token"]),
+                env=environment,
+            )
+            alpha = create_context(
+                context_id="alpha",
+                control=f"unix:{capability['control_socket']}",
+                control_token=str(capability["control_token"]),
+                env=environment,
+            )
+            assert zeta.context_id == "zeta"
+
+            store_contexts = execute(
+                _to_store_connect(execute, capability)["value"], "connect"
+            )
+            data_contexts = execute(
+                _to_data_connect(execute, capability)["value"], "connect"
+            )
+            assert [item["object_id"] for item in data_contexts] == [
+                "connection",
+                "connection",
+            ]
+            assert [item["value"] for item in data_contexts] == [
+                item["value"] for item in store_contexts[:2]
+            ]
+
+            direct = {
+                "context_id": "alpha",
+                "context_locator": str(alpha.direct_locator),
+                "token": alpha.owner_token,
+                "timeout": 5.0,
+            }
+            owner = RobaClient(env={}, timeout=5.0).context(
+                locator=str(alpha.direct_locator), token=alpha.owner_token
+            )
+            owner.instance_create(instance_id="zeta", state={"z": 1})
+            owner.instance_create(instance_id="alpha", state={"a": 1})
+            owner.instance_create(instance_id="grant-only")
+
+            owner_offers = execute(
+                _to_data_connect(execute, direct)["value"], "connect"
+            )
+            assert [item["object_id"] for item in owner_offers] == [
+                "connection",
+                "connection",
+                "connection",
+                "list",
+                "read",
+                "write",
+                "delete",
+            ]
+            owner_children = owner_offers[:3]
+            assert [item["value"]["instance_id"] for item in owner_children] == [
+                "alpha",
+                "grant-only",
+                "zeta",
+            ]
+            store_instances = execute(
+                _to_store_connect(execute, direct)["value"], "connect"
+            )
+            assert [item["value"] for item in owner_children] == [
+                item["value"] for item in store_instances[:3]
+            ]
+
+            reader = owner.token_create(
+                token_id="reader", read=["instance:zeta"]
+            )
+            writer = owner.token_create(
+                token_id="writer", write=["instance:alpha"]
+            )
+            grant_only = owner.token_create(
+                token_id="grant-only-token", grant=["instance:grant-only"]
+            )
+            mixed = owner.token_create(
+                token_id="mixed",
+                read=["context", "instance:zeta"],
+                grant=["instance:grant-only"],
+            )
+
+            def restricted(secret: object) -> dict[str, object]:
+                return {**direct, "token": str(secret)}
+
+            reader_offers = execute(
+                _to_data_connect(execute, restricted(reader["token"]))["value"],
+                "connect",
+            )
+            assert [item["object_id"] for item in reader_offers] == ["connection"]
+            reader_instance = reader_offers[0]["value"]
+            assert reader_instance == {
+                **restricted(reader["token"]),
+                "instance_id": "zeta",
+            }
+            assert [item["object_id"] for item in execute(
+                _to_data_connect(execute, reader_instance)["value"], "connect"
+            )] == ["list", "read"]
+
+            writer_offers = execute(
+                _to_data_connect(execute, restricted(writer["token"]))["value"],
+                "connect",
+            )
+            assert [item["value"]["instance_id"] for item in writer_offers] == [
+                "alpha"
+            ]
+            assert [item["object_id"] for item in execute(
+                _to_data_connect(execute, writer_offers[0]["value"])["value"],
+                "connect",
+            )] == ["write", "delete"]
+
+            assert execute(
+                _to_data_connect(execute, restricted(grant_only["token"]))["value"],
+                "connect",
+            ) == []
+            mixed_offers = execute(
+                _to_data_connect(execute, restricted(mixed["token"]))["value"],
+                "connect",
+            )
+            assert [item["object_id"] for item in mixed_offers] == [
+                "connection",
+                "list",
+                "read",
+            ]
+            assert mixed_offers[0]["value"]["instance_id"] == "zeta"
         finally:
             _cleanup(config)
 

@@ -43,6 +43,14 @@ strand = "store"
 target = "connect"
 value = true
 
+[objects.data]
+description = "Use the Data scope carried by this ROBA connection."
+strand = "data"
+
+[[objects.data.offers]]
+target = "connect"
+value = true
+
 [objects.connect]
 description = "Resolve the current ROBA Store or daemon target."
 strand = "connect"
@@ -56,6 +64,21 @@ offers = []
 [objects.delete]
 description = "Delete the selected Store through its parent authority."
 strand = "delete"
+offers = []
+
+[objects.list]
+description = "List visible keys in the selected ROBA Data scope."
+strand = "data_request"
+offers = []
+
+[objects.read]
+description = "Read one key from the selected ROBA Data scope."
+strand = "data_request"
+offers = []
+
+[objects.write]
+description = "Write one key in the selected ROBA Data scope."
+strand = "data_request"
 offers = []
 
 [objects.start]

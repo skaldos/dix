@@ -1,0 +1,10 @@
+[strand]
+id = "context_list_request"
+
+[input]
+type = "model"
+model = "model.toml"
+
+[output]
+type = "model"
+model = "model.toml"

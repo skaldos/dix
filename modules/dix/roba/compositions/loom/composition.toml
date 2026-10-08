@@ -33,6 +33,10 @@ config = { spec = "connection/strand.toml" }
 use = "dix/norn/strand"
 config = { spec = "store/target/strand.toml" }
 
+[compositions.data]
+use = "dix/norn/strand"
+config = { spec = "data/target/strand.toml" }
+
 [compositions.connect]
 use = "dix/norn/strand"
 config = { spec = "store/target/strand.toml" }
@@ -52,6 +56,46 @@ config = { spec = "daemon/target/strand.toml" }
 [compositions.store_target]
 use = "dix/norn/strand"
 config = { spec = "store/target/strand.toml" }
+
+[compositions.data_target]
+use = "dix/norn/strand"
+config = { spec = "data/target/strand.toml" }
+
+[compositions.data_request]
+use = "dix/norn/strand"
+config = { spec = "data/request/strand.toml" }
+
+[compositions.data_context_list_request]
+use = "dix/norn/strand"
+config = { spec = "data/context/list/strand.toml" }
+
+[compositions.data_context_read_request]
+use = "dix/norn/strand"
+config = { spec = "data/context/read/strand.toml" }
+
+[compositions.data_context_write_request]
+use = "dix/norn/strand"
+config = { spec = "data/context/write/strand.toml" }
+
+[compositions.data_context_delete_request]
+use = "dix/norn/strand"
+config = { spec = "data/context/delete/strand.toml" }
+
+[compositions.data_instance_list_request]
+use = "dix/norn/strand"
+config = { spec = "data/instance/list/strand.toml" }
+
+[compositions.data_instance_read_request]
+use = "dix/norn/strand"
+config = { spec = "data/instance/read/strand.toml" }
+
+[compositions.data_instance_write_request]
+use = "dix/norn/strand"
+config = { spec = "data/instance/write/strand.toml" }
+
+[compositions.data_instance_delete_request]
+use = "dix/norn/strand"
+config = { spec = "data/instance/delete/strand.toml" }
 
 [compositions.target]
 use = "dix/norn/strand"
@@ -95,6 +139,12 @@ use = "dix/norn/object_reference"
 [compositions.roba_context]
 use = "dix/roba/context"
 
+[compositions.roba_context_access]
+use = "dix/roba/context_access"
+
+[compositions.roba_data]
+use = "dix/roba/data"
+
 [compositions.roba_daemon]
 use = "dix/roba/daemon"
 
@@ -113,6 +163,9 @@ description = "Add the local daemon target marker without reducing the connectio
 
 [functions.handle_store]
 description = "Add the local Store target marker to one Store-capable connection."
+
+[functions.handle_data]
+description = "Add the local Data target marker to one Data-capable connection."
 
 [functions.handle_start]
 description = "Start one explicitly configured ROBA daemon."
@@ -144,6 +197,21 @@ description = "Materialize one exact ROBA daemon target from a sparse connection
 [functions.materialize_store_target]
 description = "Materialize one exact recursive ROBA Store target."
 
+[functions.materialize_data_target]
+description = "Materialize one exact recursive ROBA Data target."
+
+[functions.materialize_data_list_request]
+description = "Materialize one exact Context or Instance Data list request."
+
+[functions.materialize_data_read_request]
+description = "Materialize one exact Context or Instance Data read request."
+
+[functions.materialize_data_write_request]
+description = "Materialize one exact Context or Instance Data write request."
+
+[functions.materialize_data_delete_request]
+description = "Materialize one exact Context or Instance Data delete request."
+
 [functions.materialize_context_create_request]
 description = "Materialize one owner-local native Context create request."
 
@@ -161,3 +229,6 @@ description = "Discover native Context Stores as control-scoped Connections plus
 
 [functions.discover_instances]
 description = "Discover native Instance Stores as Connections plus create."
+
+[functions.discover_data]
+description = "Discover reachable child Connections and current-scope Data requests."

@@ -1,0 +1,22 @@
+name = "RobaInstanceDataWriteRequest"
+
+[fields.context_id]
+type = "string"
+
+[fields.context_locator]
+type = "string"
+
+[fields.token]
+type = "string"
+
+[fields.timeout]
+type = "number"
+
+[fields.instance_id]
+type = "string"
+
+[fields.key]
+type = "string"
+
+[fields.value]
+type = "any"

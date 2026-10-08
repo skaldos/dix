@@ -8,3 +8,7 @@ handler = "handle_daemon"
 [fields.store]
 strand = "connection"
 handler = "handle_store"
+
+[fields.data]
+strand = "connection"
+handler = "handle_data"
