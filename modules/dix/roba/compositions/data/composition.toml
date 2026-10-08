@@ -29,6 +29,9 @@ description = "Write exactly one key without a preceding read."
 [functions.delete]
 description = "Delete exactly one key without a preceding read."
 
+[functions.keys]
+description = "List sorted Context or Instance keys without returning their values."
+
 [functions.execute]
 description = "Execute explicitly known requests through owner-local Norn handlers."
 

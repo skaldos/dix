@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Protocol
 
+from roba import RobaClient
 from roba.identifiers import validate_identifier
 from roba.locators import parse_context_locator
 from roba.transport import validate_timeout
@@ -39,6 +40,26 @@ class Runtime:
             raise TypeError("Context credentials must be a mapping")
         return self.resolve({"context_locator": value.get("context_locator"),
                              "token": value.get("owner_token")})
+
+    def inspect(
+        self,
+        access: Mapping[str, object],
+        timeout: float = 5.0,
+    ) -> dict[str, object]:
+        """Return the public Context and principal reported by authenticated connect."""
+        credentials = self.resolve(access)
+        result = RobaClient(env={}, timeout=validate_timeout(timeout)).context(
+            locator=credentials["context_locator"],
+            token=credentials["token"],
+            scope=None,
+        ).connect()
+        if not isinstance(result, Mapping) or set(result) != {"context", "principal"}:
+            raise TypeError("ROBA Context connect must return context and principal")
+        context = result["context"]
+        principal = result["principal"]
+        if not isinstance(context, Mapping) or not isinstance(principal, Mapping):
+            raise TypeError("ROBA Context connect payloads must be mappings")
+        return {"context": dict(context), "principal": dict(principal)}
 
 
 def _locator(value: object) -> str:

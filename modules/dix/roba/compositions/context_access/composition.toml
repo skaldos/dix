@@ -9,3 +9,6 @@ description = "Validate an explicit direct Context locator and token without con
 
 [functions.from_context]
 description = "Read a centrally registered Context owner access."
+
+[functions.inspect]
+description = "Inspect the authenticated ROBA Context principal and public Context metadata."
