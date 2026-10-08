@@ -26,6 +26,15 @@ EXPECTED_COMPOSITIONS = {
     "dix/roba/state",
     "dix/roba/token",
 }
+EXPECTED_LOOM_RUNTIME_SUPPORT = {
+    "__init__.py",
+    "shared.py",
+    "connection.py",
+    "daemon.py",
+    "store.py",
+    "data.py",
+    "connections.py",
+}
 
 
 def _module_files() -> set[str]:
@@ -38,6 +47,11 @@ def _module_files() -> set[str]:
 
 def test_roba_module_is_explicitly_resolvable_from_source() -> None:
     assert first_party_module_path("dix/roba") == ROBA_MODULE.resolve()
+
+
+def test_roba_loom_runtime_support_is_complete_in_source() -> None:
+    support = ROBA_MODULE / "compositions" / "loom" / "runtime_support"
+    assert {path.name for path in support.glob("*.py")} == EXPECTED_LOOM_RUNTIME_SUPPORT
 
 
 def test_roba_module_loads_exactly_the_reduced_composition_inventory() -> None:
@@ -106,6 +120,10 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
         f"dix/_modules/{relative}" for relative in _module_files()
     }
     assert expected_module_files <= names
+    assert {
+        f"dix/_modules/dix/roba/compositions/loom/runtime_support/{name}"
+        for name in EXPECTED_LOOM_RUNTIME_SUPPORT
+    } <= names
     assert {
         "dix/_modules/dix/roba/compositions/loom/connection/capability/model.toml",
         "dix/_modules/dix/roba/compositions/loom/connection/control_context/model.toml",
@@ -184,6 +202,13 @@ def test_roba_sdist_contains_every_nested_module_artifact(tmp_path: Path) -> Non
     for relative in _module_files():
         suffix = f"/modules/{relative}"
         assert any(name.endswith(suffix) for name in names), relative
+    for name in EXPECTED_LOOM_RUNTIME_SUPPORT:
+        assert any(
+            item.endswith(
+                f"/modules/dix/roba/compositions/loom/runtime_support/{name}"
+            )
+            for item in names
+        )
     assert not any(
         forbidden in name
         for name in names
