@@ -1,0 +1,28 @@
+name = "RobaPublicSocketRecord"
+
+[fields.type]
+type = "string"
+
+[fields.id]
+type = "string"
+
+[fields.name]
+type = "string"
+
+[fields.owner]
+type = "boolean"
+
+[fields.access]
+type = "object"
+
+[fields.created_at]
+type = "string"
+
+[fields.updated_at]
+type = "string"
+
+[fields.socket]
+type = "string"
+
+[fields.locator]
+type = "string"

@@ -146,6 +146,7 @@ def test_roba_loom_exposes_only_recursive_store_surface(tmp_path: Path) -> None:
 
     assert {item.id for item in instance.api.functions()} == {
         "discover_contexts",
+        "discover_connections",
         "discover_data",
         "discover_instances",
         "execute",
@@ -157,6 +158,7 @@ def test_roba_loom_exposes_only_recursive_store_surface(tmp_path: Path) -> None:
         "handle_data_write",
         "handle_context_create",
         "handle_context_delete",
+        "handle_connections",
         "handle_instance_create",
         "handle_instance_delete",
         "handle_start",
@@ -164,6 +166,9 @@ def test_roba_loom_exposes_only_recursive_store_surface(tmp_path: Path) -> None:
         "handle_stop",
         "handle_store",
         "materialize_connection",
+        "materialize_connection_socket",
+        "materialize_connection_token",
+        "materialize_connections_target",
         "materialize_context_create_request",
         "materialize_context_delete_request",
         "materialize_daemon_target",
@@ -263,7 +268,10 @@ def test_selected_store_connection_offers_only_delete(
     value = connection(tmp_path)
 
     targets = execute(value, "connection")
-    assert [item["object_id"] for item in targets] == ["store", "data"]
+    expected = ["store", "data"]
+    if materializer == "materialize_instance_delete_request":
+        expected.append("connections")
+    assert [item["object_id"] for item in targets] == expected
     connect = _select(execute(targets[0]["value"], "store"), "connect")
     offers = execute(connect["value"], "connect")
     assert [item["object_id"] for item in offers] == ["delete"]
@@ -725,6 +733,183 @@ def test_real_tokenless_socket_connections_drive_store_and_data(
                 ).connect()
         finally:
             _cleanup(config)
+
+
+def test_real_scoped_connection_inventory_is_ordered_public_and_native_authorized(
+    tmp_path: Path,
+) -> None:
+    from roba import RobaClient, TransportError, create_context
+
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    with TemporaryDirectory(prefix="d56-") as raw:
+        config = _config(Path(raw), "ci")
+        try:
+            capability = _start_capability(execute, config)
+            created = create_context(
+                context_id="project",
+                control=f"unix:{capability['control_socket']}",
+                control_token=str(capability["control_token"]),
+                env=_environment(config),
+            )
+            parent = {
+                "context_id": "project",
+                "context_locator": str(created.direct_locator),
+                "token": created.owner_token,
+                "timeout": 5.0,
+            }
+            owner = RobaClient(env={}, timeout=5.0).context(
+                locator=str(created.direct_locator), token=created.owner_token
+            )
+            owner.instance_create(instance_id="work")
+            owner.token_create(token_id="z-context", read=["context"])
+            owner.token_create(token_id="a-context", write=["context"])
+            owner.token_create(token_id="pair", read=["context"])
+            owner.token_create(token_id="instance-only", read=["instance:work"])
+            owner.token_create(token_id="accessless")
+            pair_socket = owner.socket_create(socket_id="pair", read=["context"])
+            owner.socket_create(socket_id="z-instance", read=["instance:work"])
+
+            targets = execute(parent, "connection")
+            assert [item["object_id"] for item in targets] == [
+                "store", "data", "connections"
+            ]
+            connections = _select(targets, "connections")
+            assert connections["value"] == {**parent, "target": "connections"}
+            connected = _select(
+                execute(connections["value"], "connections"), "connect"
+            )
+            inventory = execute(connected["value"], "connect")
+            assert [item["object_id"] for item in inventory] == [
+                "token", "token", "token", "socket", "create_token", "create_socket"
+            ]
+            assert [item["value"]["id"] for item in inventory[:3]] == [
+                "a-context", "pair", "z-context"
+            ]
+            assert inventory[3]["value"]["record"]["id"] == "pair"
+            assert all(
+                "token" not in item["value"] and "digest" not in item["value"]
+                for item in inventory[:3]
+            )
+            assert execute(inventory[0]["value"], "token") == []
+
+            socket_target = inventory[3]["value"]
+            assert socket_target["record"]["locator"] == pair_socket["locator"]
+            assert socket_target["connection"] == {
+                "context_id": "project",
+                "context_locator": pair_socket["locator"],
+                "timeout": 5.0,
+            }
+            assert created.owner_token not in repr(socket_target)
+            assert _select(execute(socket_target, "socket"), "connection")[
+                "value"
+            ] == socket_target["connection"]
+            for form in inventory[-2:]:
+                assert form["value"] == {
+                    **parent,
+                    "connection_id": "",
+                    "name": "",
+                    "read": False,
+                    "write": False,
+                    "manage": False,
+                    "grant": False,
+                }
+
+            instance_parent = {**parent, "instance_id": "work"}
+            instance_target = _select(
+                execute(instance_parent, "connection"), "connections"
+            )
+            instance_connect = _select(
+                execute(instance_target["value"], "connections"), "connect"
+            )
+            instance_inventory = execute(instance_connect["value"], "connect")
+            assert [item["object_id"] for item in instance_inventory] == [
+                "token", "socket", "create_token", "create_socket"
+            ]
+            assert instance_inventory[0]["value"]["id"] == "instance-only"
+            assert instance_inventory[1]["value"]["record"]["id"] == "z-instance"
+            assert instance_inventory[1]["value"]["connection"] == {
+                "context_id": "project",
+                "context_locator": instance_inventory[1]["value"]["record"]["locator"],
+                "timeout": 5.0,
+                "instance_id": "work",
+            }
+
+            grantor = owner.token_create(token_id="grantor", grant=["context"])
+            grant_parent = {**parent, "token": grantor["token"]}
+            grant_target = _select(
+                execute(grant_parent, "connection"), "connections"
+            )
+            grant_connect = _select(
+                execute(grant_target["value"], "connections"), "connect"
+            )
+            visible = execute(grant_connect["value"], "connect")
+            assert [item["value"]["id"] for item in visible if item["object_id"] == "token"] == [
+                "a-context", "grantor", "pair", "z-context"
+            ]
+            owner.token_delete(token_id="grantor")
+            with pytest.raises(TransportError, match="401"):
+                execute(grant_connect["value"], "connect")
+        finally:
+            _cleanup(config)
+
+
+def test_connection_inventory_delegates_once_per_native_namespace(
+    tmp_path: Path,
+) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    calls: list[tuple[str, str, dict[str, object]]] = []
+    timestamp = "2026-10-08T00:00:00Z"
+
+    class InventoryApi:
+        def __init__(self, principal_type: str) -> None:
+            self.principal_type = principal_type
+
+        def require(self, function_id: str):
+            assert function_id == "list"
+
+            def invoke(**kwargs):
+                calls.append((self.principal_type, function_id, kwargs))
+                record: dict[str, object] = {
+                    "type": self.principal_type,
+                    "id": self.principal_type,
+                    "name": self.principal_type,
+                    "owner": False,
+                    "access": {"context": ["read"]},
+                    "created_at": timestamp,
+                    "updated_at": timestamp,
+                }
+                if self.principal_type == "socket":
+                    record.update(
+                        socket="/tmp/dix-inventory.sock",
+                        locator="unix:/tmp/dix-inventory.sock",
+                    )
+                return [record]
+
+            return invoke
+
+    instance.runtime.roba_token = InventoryApi("token")
+    instance.runtime.roba_socket = InventoryApi("socket")
+    parent = _direct_context(tmp_path)
+    target = _select(execute(parent, "connection"), "connections")
+    connect = _select(execute(target["value"], "connections"), "connect")
+    inventory = execute(connect["value"], "connect")
+
+    assert [item["object_id"] for item in inventory] == [
+        "token", "socket", "create_token", "create_socket"
+    ]
+    assert [item[:2] for item in calls] == [("token", "list"), ("socket", "list")]
+    assert all(
+        call[2] == {
+            "context_access": {
+                "context_locator": parent["context_locator"],
+                "token": parent["token"],
+            },
+            "timeout": 5.0,
+        }
+        for call in calls
+    )
 
 
 def test_real_terminal_data_operations_preserve_rights_values_and_topology(

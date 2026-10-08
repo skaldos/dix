@@ -37,6 +37,10 @@ class RobaLoomDataDiscoveryError(ValueError):
     """Raised when authenticated Data discovery violates its public contract."""
 
 
+class RobaLoomConnectionsError(ValueError):
+    """Raised when target-bound principal discovery violates its contract."""
+
+
 class RobaLoomDelegationError(RuntimeError):
     """Raised when an owner-local Loom dependency violates its closed contract."""
 
@@ -120,6 +124,11 @@ class Runtime:
         capability_connection: Api,
         connect: Api,
         connection: Api,
+        connection_create_request: Api,
+        connection_socket_record: Api,
+        connection_socket_target: Api,
+        connection_token_record: Api,
+        connections: Api,
         context_create_request: Api,
         context_delete_request: Api,
         control_context_connection: Api,
@@ -164,6 +173,8 @@ class Runtime:
         roba_data: Api,
         roba_daemon: Api,
         roba_instance: Api,
+        roba_socket: Api,
+        roba_token: Api,
         routing: Api,
         socket_context_connection: Api,
         socket_instance_connection: Api,
@@ -175,6 +186,11 @@ class Runtime:
         target: Api,
     ) -> None:
         self.capability_connection = capability_connection
+        self.connection_create_request = connection_create_request
+        self.connection_socket_record = connection_socket_record
+        self.connection_socket_target = connection_socket_target
+        self.connection_token_record = connection_token_record
+        self.connections = connections
         self.context_create_request = context_create_request
         self.context_delete_request = context_delete_request
         self.control_context_connection = control_context_connection
@@ -214,6 +230,8 @@ class Runtime:
         self.roba_data = roba_data
         self.roba_daemon = roba_daemon
         self.roba_instance = roba_instance
+        self.roba_socket = roba_socket
+        self.roba_token = roba_token
         self.routing = routing
         self.socket_context_connection = socket_context_connection
         self.socket_instance_connection = socket_instance_connection
@@ -240,12 +258,13 @@ class Runtime:
                     self._validated_references(self._loom(connection, object_id))
                 )
             if kind != "basic":
-                routed = self.routing.require("execute")(
-                    {"store": connection, "data": connection}
-                )
-                if not isinstance(routed, Mapping) or set(routed) != {"store", "data"}:
+                requested = {"store": connection, "data": connection}
+                if kind in {"direct_context", "instance"}:
+                    requested["connections"] = connection
+                routed = self.routing.require("execute")(requested)
+                if not isinstance(routed, Mapping) or set(routed) != set(requested):
                     raise RobaLoomDelegationError(
-                        "ROBA Loom routing must return Store and Data targets"
+                        "ROBA Loom routing must return exactly the selected targets"
                     )
                 references.append(
                     self._reference(
@@ -261,6 +280,14 @@ class Runtime:
                         routed["data"],
                     )
                 )
+                if "connections" in routed:
+                    references.append(
+                        self._reference(
+                            "connections",
+                            "Use target-bound access principals for this ROBA connection.",
+                            routed["connections"],
+                        )
+                    )
             return references
         if object_id == "daemon":
             daemon_target = self.materialize_daemon_target(value)
@@ -280,13 +307,33 @@ class Runtime:
                 self._loom(data_target, object_id)
             )
             return [item for item in references if item["object_id"] == "connect"]
+        if object_id == "connections":
+            connections_target = self.materialize_connections_target(value)
+            references = self._validated_references(
+                self._loom(connections_target, object_id)
+            )
+            return [item for item in references if item["object_id"] == "connect"]
         if object_id == "connect":
             target = self._materialize_target(value)
             if target["target"] == "daemon":
                 return self._daemon_offers(target)
             if target["target"] == "store":
                 return self._store_offers(target)
+            if target["target"] == "connections":
+                return self.discover_connections(target)
             return self.discover_data(target)
+        if object_id == "token":
+            self.materialize_connection_token(value)
+            return []
+        if object_id == "socket":
+            socket_target = self.materialize_connection_socket(value)
+            return [
+                self._reference(
+                    "connection",
+                    "Use the selected ROBA capability socket connection.",
+                    socket_target["connection"],
+                )
+            ]
         if object_id == "create":
             request = self._materialize_create_request(value)
             fields = frozenset(request)
@@ -404,6 +451,16 @@ class Runtime:
                 "ROBA Data target requires Control or direct Context authority"
             )
         return self.materialize_data_target({**connection, "target": "data"})
+
+    def handle_connections(self, value: object) -> dict[str, object]:
+        connection = self.materialize_connection(value)
+        if self._connection_kind(connection) not in {"direct_context", "instance"}:
+            raise RobaLoomConnectionsError(
+                "ROBA Connections target requires a token-based direct connection"
+            )
+        return self.materialize_connections_target(
+            {**connection, "target": "connections"}
+        )
 
     def handle_data_list(self, value: object) -> list[str]:
         request = self.materialize_data_list_request(value)
@@ -644,6 +701,54 @@ class Runtime:
                 "ROBA Data target requires Control or direct Context authority"
             )
         return {**connection, "target": "data"}
+
+    def materialize_connections_target(self, value: object) -> dict[str, object]:
+        materialized = self._object_strand(
+            self.connections, value, "Connections target"
+        )
+        if materialized.get("target") != "connections":
+            raise RobaLoomConnectionsError(
+                "ROBA Connections target must be exactly 'connections'"
+            )
+        connection = self.materialize_connection(
+            {key: item for key, item in materialized.items() if key != "target"}
+        )
+        if self._connection_kind(connection) not in {"direct_context", "instance"}:
+            raise RobaLoomConnectionsError(
+                "ROBA Connections target requires a token-based direct connection"
+            )
+        return {**connection, "target": "connections"}
+
+    def materialize_connection_token(self, value: object) -> dict[str, object]:
+        record = self._object_strand(
+            self.connection_token_record, value, "public token record"
+        )
+        self._validate_principal_record(record, "token")
+        return record
+
+    def materialize_connection_socket(self, value: object) -> dict[str, object]:
+        target = self._object_strand(
+            self.connection_socket_target, value, "socket connection target"
+        )
+        record = self._object_strand(
+            self.connection_socket_record,
+            target.get("record"),
+            "public socket record",
+        )
+        self._validate_principal_record(record, "socket")
+        connection = self.materialize_connection(target.get("connection"))
+        expected_kind = (
+            "socket_instance" if "instance_id" in connection else "socket_context"
+        )
+        if self._connection_kind(connection) != expected_kind:
+            raise RobaLoomConnectionsError(
+                "ROBA socket target must contain a tokenless connection"
+            )
+        if connection["context_locator"] != record["locator"]:
+            raise RobaLoomConnectionsError(
+                "ROBA socket target locator does not match its public record"
+            )
+        return {"record": record, "connection": connection}
 
     def materialize_data_list_request(self, value: object) -> dict[str, object]:
         return self._materialize_data_request(value, "list")
@@ -892,6 +997,89 @@ class Runtime:
             )
         return references
 
+    def discover_connections(self, value: object) -> list[dict[str, object]]:
+        target = self.materialize_connections_target(value)
+        parent = self._without_target(target)
+        resource = self._connection_resource(parent)
+        access = self._connection_access(parent)
+        timeout = _metadata_number(parent, "timeout")
+
+        token_values = self.roba_token.require("list")(
+            context_access=access,
+            timeout=timeout,
+        )
+        socket_values = self.roba_socket.require("list")(
+            context_access=access,
+            timeout=timeout,
+        )
+        if not isinstance(token_values, list):
+            raise RobaLoomConnectionsError(
+                "ROBA token inventory must be a list"
+            )
+        if not isinstance(socket_values, list):
+            raise RobaLoomConnectionsError(
+                "ROBA socket inventory must be a list"
+            )
+
+        tokens = [
+            self.materialize_connection_token(item)
+            for item in token_values
+            if self._principal_matches_resource(item, resource)
+        ]
+        sockets = [
+            self._materialize_socket_inventory(parent, item)
+            for item in socket_values
+            if self._principal_matches_resource(item, resource)
+        ]
+        tokens.sort(key=lambda item: item["id"])
+        sockets.sort(key=lambda item: item["record"]["id"])
+
+        references = [
+            self._reference(
+                "token",
+                f"Inspect public ROBA token {_metadata_string(item, 'id')}.",
+                item,
+            )
+            for item in tokens
+        ]
+        references.extend(
+            self._reference(
+                "socket",
+                "Use public ROBA capability socket "
+                f"{_metadata_string(item['record'], 'id')}.",
+                item,
+            )
+            for item in sockets
+        )
+        form = {
+            **parent,
+            "connection_id": "",
+            "name": "",
+            "read": False,
+            "write": False,
+            "manage": False,
+            "grant": False,
+        }
+        references.append(
+            self._reference(
+                "create_token",
+                "Create one target-bound ROBA token connection.",
+                self._object_strand(
+                    self.connection_create_request, form, "token create form"
+                ),
+            )
+        )
+        references.append(
+            self._reference(
+                "create_socket",
+                "Create one target-bound ROBA socket connection.",
+                self._object_strand(
+                    self.connection_create_request, form, "socket create form"
+                ),
+            )
+        )
+        return references
+
     def materialize_status(self, value: object) -> dict[str, object]:
         return self._object_strand(self.daemon_status, value, "daemon status")
 
@@ -939,6 +1127,8 @@ class Runtime:
             return self.materialize_store_target(materialized)
         if marker == "data":
             return self.materialize_data_target(materialized)
+        if marker == "connections":
+            return self.materialize_connections_target(materialized)
         raise RobaLoomTargetDispatchError("unsupported ROBA target marker")
 
     def _materialize_create_request(self, value: object) -> dict[str, object]:
@@ -1176,6 +1366,80 @@ class Runtime:
             item for item in capabilities if item in {"read", "write"}
         )
 
+    @staticmethod
+    def _connection_resource(connection: Mapping[str, object]) -> str:
+        if "instance_id" in connection:
+            return f"instance:{_metadata_string(connection, 'instance_id')}"
+        return "context"
+
+    @staticmethod
+    def _principal_matches_resource(value: object, resource: str) -> bool:
+        if not isinstance(value, Mapping) or value.get("owner") is not False:
+            return False
+        access = value.get("access")
+        return isinstance(access, Mapping) and resource in access
+
+    def _materialize_socket_inventory(
+        self,
+        parent: Mapping[str, object],
+        value: object,
+    ) -> dict[str, object]:
+        record = self._object_strand(
+            self.connection_socket_record, value, "public socket record"
+        )
+        self._validate_principal_record(record, "socket")
+        connection_value = {
+            "context_id": parent["context_id"],
+            "context_locator": record["locator"],
+            "timeout": parent["timeout"],
+        }
+        if "instance_id" in parent:
+            connection_value["instance_id"] = parent["instance_id"]
+        return self.materialize_connection_socket(
+            {"record": record, "connection": connection_value}
+        )
+
+    @staticmethod
+    def _validate_principal_record(
+        record: Mapping[str, object],
+        principal_type: str,
+    ) -> None:
+        if record.get("type") != principal_type or record.get("owner") is not False:
+            raise RobaLoomConnectionsError(
+                f"ROBA {principal_type} inventory requires a non-owner public record"
+            )
+        _non_empty_string(record, "id", f"ROBA public {principal_type} record")
+        _non_empty_string(record, "name", f"ROBA public {principal_type} record")
+        _non_empty_string(record, "created_at", f"ROBA public {principal_type} record")
+        _non_empty_string(record, "updated_at", f"ROBA public {principal_type} record")
+        access = record.get("access")
+        if not isinstance(access, Mapping):
+            raise RobaLoomConnectionsError(
+                f"ROBA public {principal_type} access must be a mapping"
+            )
+        for resource, capabilities in access.items():
+            if (
+                not isinstance(resource, str)
+                or not resource
+                or not isinstance(capabilities, list)
+                or any(
+                    capability not in {"read", "write", "manage", "grant"}
+                    for capability in capabilities
+                )
+            ):
+                raise RobaLoomConnectionsError(
+                    f"ROBA public {principal_type} access is invalid"
+                )
+        if principal_type == "socket":
+            locator = parse_context_locator(
+                _non_empty_string(record, "locator", "ROBA public socket record")
+            )
+            if locator.scheme != "unix":
+                raise RobaLoomConnectionsError(
+                    "ROBA public socket locator must be direct unix"
+                )
+            _non_empty_string(record, "socket", "ROBA public socket record")
+
     def _project_control_context(
         self,
         target: Mapping[str, object],
@@ -1346,6 +1610,7 @@ class Runtime:
             "daemon": self.materialize_daemon_target,
             "store": self.materialize_store_target,
             "data": self.materialize_data_target,
+            "connections": self.materialize_connections_target,
             "connect": self._materialize_target,
             "create": self._materialize_create_request,
             "delete": self._materialize_delete_request,
@@ -1355,6 +1620,8 @@ class Runtime:
             "keys": self.materialize_data_keys,
             "value": self.materialize_data_value,
             "deleted": self.materialize_data_deleted,
+            "token": self.materialize_connection_token,
+            "socket": self.materialize_connection_socket,
             "start": self._request,
             "status": self._request,
             "stop": self._request,

@@ -1,0 +1,8 @@
+[strand]
+id = "connections_target"
+
+[input]
+type = "object"
+
+[output]
+type = "object"

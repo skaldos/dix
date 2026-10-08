@@ -51,9 +51,37 @@ strand = "data"
 target = "connect"
 value = true
 
+[objects.connections]
+description = "Use the target-bound access principals carried by this ROBA connection."
+strand = "connections"
+
+[[objects.connections.offers]]
+target = "connect"
+value = true
+
 [objects.connect]
-description = "Resolve the current ROBA Store or daemon target."
+description = "Resolve the current ROBA daemon, Store, Data or Connections target."
 strand = "connect"
+offers = []
+
+[objects.token]
+description = "Inspect one public terminal ROBA token record."
+strand = "connection_token_record"
+offers = []
+
+[objects.socket]
+description = "Use one public ROBA capability socket."
+strand = "connection_socket_target"
+offers = []
+
+[objects.create_token]
+description = "Create one target-bound ROBA token connection."
+strand = "connection_create_request"
+offers = []
+
+[objects.create_socket]
+description = "Create one target-bound ROBA socket connection."
+strand = "connection_create_request"
 offers = []
 
 [objects.create]

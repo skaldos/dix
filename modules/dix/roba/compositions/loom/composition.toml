@@ -45,6 +45,26 @@ config = { spec = "store/target/strand.toml" }
 use = "dix/norn/strand"
 config = { spec = "data/target/strand.toml" }
 
+[compositions.connections]
+use = "dix/norn/strand"
+config = { spec = "connections/target/strand.toml" }
+
+[compositions.connection_token_record]
+use = "dix/norn/strand"
+config = { spec = "connections/token/strand.toml" }
+
+[compositions.connection_socket_record]
+use = "dix/norn/strand"
+config = { spec = "connections/socket/record/strand.toml" }
+
+[compositions.connection_socket_target]
+use = "dix/norn/strand"
+config = { spec = "connections/socket/target/strand.toml" }
+
+[compositions.connection_create_request]
+use = "dix/norn/strand"
+config = { spec = "connections/create/strand.toml" }
+
 [compositions.connect]
 use = "dix/norn/strand"
 config = { spec = "store/target/strand.toml" }
@@ -215,6 +235,12 @@ use = "dix/roba/daemon"
 [compositions.roba_instance]
 use = "dix/roba/instance"
 
+[compositions.roba_token]
+use = "dix/roba/token"
+
+[compositions.roba_socket]
+use = "dix/roba/socket"
+
 [compositions.loom]
 use = "dix/norn/loom"
 config = { spec = "loom.toml" }
@@ -230,6 +256,9 @@ description = "Add the local Store target marker to one Store-capable connection
 
 [functions.handle_data]
 description = "Add the local Data target marker to one Data-capable connection."
+
+[functions.handle_connections]
+description = "Add the local Connections target marker to one token-based direct connection."
 
 [functions.handle_data_list]
 description = "List only keys in one authorized Context or Instance Data scope."
@@ -276,6 +305,15 @@ description = "Materialize one exact recursive ROBA Store target."
 [functions.materialize_data_target]
 description = "Materialize one exact recursive ROBA Data target."
 
+[functions.materialize_connections_target]
+description = "Materialize one exact target-bound ROBA Connections target."
+
+[functions.materialize_connection_token]
+description = "Materialize one public terminal ROBA token record."
+
+[functions.materialize_connection_socket]
+description = "Materialize one public ROBA socket record and tokenless connection."
+
 [functions.materialize_data_list_request]
 description = "Materialize one exact Context or Instance Data list request."
 
@@ -308,3 +346,6 @@ description = "Discover native Instance Stores as Connections plus create."
 
 [functions.discover_data]
 description = "Discover reachable child Connections and current-scope Data requests."
+
+[functions.discover_connections]
+description = "Discover target-bound manageable ROBA token and socket principals."

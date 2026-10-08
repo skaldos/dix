@@ -1,0 +1,7 @@
+name = "RobaSocketConnectionTarget"
+
+[fields.record]
+type = "object"
+
+[fields.connection]
+type = "object"

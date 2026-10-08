@@ -12,3 +12,7 @@ handler = "handle_store"
 [fields.data]
 strand = "connection"
 handler = "handle_data"
+
+[fields.connections]
+strand = "connection"
+handler = "handle_connections"
