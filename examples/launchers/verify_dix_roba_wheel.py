@@ -103,6 +103,40 @@ def main() -> int:
                     owner_scope_id="wheel-connect",
                 )
                 connection_execute = connection_loom.api.require("execute")
+
+                def select(references, object_id):
+                    matches = [
+                        item for item in references
+                        if item["object_id"] == object_id
+                    ]
+                    assert len(matches) == 1
+                    return matches[0]
+
+                def connection_inventory(connection):
+                    targets = connection_execute(connection, "connection")
+                    connections = select(targets, "connections")
+                    connect = select(
+                        connection_execute(
+                            connections["value"], connections["object_id"]
+                        ),
+                        "connect",
+                    )
+                    return connection_execute(
+                        connect["value"], connect["object_id"]
+                    )
+
+                def create_connection(connection, object_id, connection_id, **rights):
+                    form = select(connection_inventory(connection), object_id)
+                    request = dict(form["value"])
+                    request.update(
+                        connection_id=connection_id,
+                        name=connection_id.upper(),
+                        **rights,
+                    )
+                    return select(
+                        connection_execute(request, object_id), "connection"
+                    )
+
                 connection_ref = connection_execute(connection_config)[0]
                 assert connection_ref["object_id"] == "connection"
                 daemon_ref = connection_execute(
@@ -175,6 +209,73 @@ def main() -> int:
                 context_targets = connection_execute(
                     context_connection["value"], context_connection["object_id"]
                 )
+                assert [item["object_id"] for item in context_targets] == [
+                    "store", "data", "connections"
+                ]
+                context_token_connection = create_connection(
+                    context_connection["value"],
+                    "create_token",
+                    "ct",
+                    read=True,
+                    write=True,
+                )
+                assert set(context_token_connection["value"]) == {
+                    "context_id", "context_locator", "token", "timeout",
+                }
+                context_socket_connection = create_connection(
+                    context_connection["value"],
+                    "create_socket",
+                    "cs",
+                    read=True,
+                    write=True,
+                )
+                assert set(context_socket_connection["value"]) == {
+                    "context_id", "context_locator", "timeout",
+                }
+                context_inventory = connection_inventory(context_connection["value"])
+                assert [item["object_id"] for item in context_inventory] == [
+                    "token", "socket", "create_token", "create_socket"
+                ]
+                assert "token" not in context_inventory[0]["value"]
+                assert context_inventory[1]["value"]["connection"] == (
+                    context_socket_connection["value"]
+                )
+                assert connection_execute(
+                    context_inventory[0]["value"], "token"
+                ) == []
+                reused_socket = select(
+                    connection_execute(context_inventory[1]["value"], "socket"),
+                    "connection",
+                )
+                assert reused_socket["value"] == context_socket_connection["value"]
+                assert [
+                    item["object_id"] for item in connection_execute(
+                        reused_socket["value"], "connection"
+                    )
+                ] == ["store", "data"]
+
+                instance_targets = connection_execute(
+                    instance_connection["value"], instance_connection["object_id"]
+                )
+                assert [item["object_id"] for item in instance_targets] == [
+                    "store", "data", "connections"
+                ]
+                instance_token_connection = create_connection(
+                    instance_connection["value"],
+                    "create_token",
+                    "it",
+                    read=True,
+                    write=True,
+                )
+                instance_socket_connection = create_connection(
+                    instance_connection["value"],
+                    "create_socket",
+                    "is",
+                    read=True,
+                    write=True,
+                )
+                assert "token" in instance_token_connection["value"]
+                assert "token" not in instance_socket_connection["value"]
                 context_store = next(
                     item for item in context_targets if item["object_id"] == "store"
                 )
@@ -215,9 +316,42 @@ def main() -> int:
                     {**context_read["value"], "key": "nested"}, "read"
                 )[0]["value"] == {"wheel": [True, {"value": 3}]}
 
-                instance_targets = connection_execute(
-                    instance_connection["value"], instance_connection["object_id"]
+                token_data = select(
+                    connection_execute(
+                        context_token_connection["value"], "connection"
+                    ),
+                    "data",
                 )
+                token_connect = select(
+                    connection_execute(token_data["value"], "data"), "connect"
+                )
+                token_operations = connection_execute(
+                    token_connect["value"], "connect"
+                )
+                token_write = select(token_operations, "write")
+                connection_execute(
+                    {
+                        **token_write["value"],
+                        "key": "through-token",
+                        "value": True,
+                    },
+                    "write",
+                )
+                socket_data = select(
+                    connection_execute(reused_socket["value"], "connection"),
+                    "data",
+                )
+                socket_connect = select(
+                    connection_execute(socket_data["value"], "data"), "connect"
+                )
+                socket_operations = connection_execute(
+                    socket_connect["value"], "connect"
+                )
+                socket_read = select(socket_operations, "read")
+                assert connection_execute(
+                    {**socket_read["value"], "key": "through-token"}, "read"
+                )[0]["value"] is True
+
                 instance_store = next(
                     item for item in instance_targets if item["object_id"] == "store"
                 )
@@ -255,6 +389,50 @@ def main() -> int:
                 assert deleted["object_id"] == "deleted"
                 assert deleted["value"] == "atomic"
                 assert "token" not in deleted and "context_locator" not in deleted
+
+                instance_token_data = select(
+                    connection_execute(
+                        instance_token_connection["value"], "connection"
+                    ),
+                    "data",
+                )
+                instance_token_connect = select(
+                    connection_execute(
+                        instance_token_data["value"], "data"
+                    ),
+                    "connect",
+                )
+                instance_token_operations = connection_execute(
+                    instance_token_connect["value"], "connect"
+                )
+                instance_token_read = select(instance_token_operations, "read")
+                assert connection_execute(
+                    {**instance_token_read["value"], "key": "wheel"}, "read"
+                )[0]["value"] is True
+                instance_socket_data = select(
+                    connection_execute(
+                        instance_socket_connection["value"], "connection"
+                    ),
+                    "data",
+                )
+                instance_socket_connect = select(
+                    connection_execute(
+                        instance_socket_data["value"], "data"
+                    ),
+                    "connect",
+                )
+                instance_socket_operations = connection_execute(
+                    instance_socket_connect["value"], "connect"
+                )
+                instance_socket_write = select(instance_socket_operations, "write")
+                assert connection_execute(
+                    {
+                        **instance_socket_write["value"],
+                        "key": "through-socket",
+                        "value": 9,
+                    },
+                    "write",
+                )[0]["value"] == 9
 
                 context_store_connect = connection_execute(
                     context_store["value"], context_store["object_id"]

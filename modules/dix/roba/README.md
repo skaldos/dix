@@ -115,34 +115,36 @@ before writing changed fields; it requires Read **and** Write and is not atomic.
 - Apps `daemon`, `managed`, `control`, `context`, `instance`, `data`, `token`, and
   `socket` are composed by `dix/roba/cli`. The CLI remains argument-based;
   `--value_json` encodes one data value and `--state_json` one initial Instance object.
-- `dix/roba/loom` is the only ROBA Loom entry. It combines daemon lifecycle with one
-  recursive native Store and Data view: Control authority resolves Contexts, direct Context
-  authority resolves Instances, and both branches reuse the same sparse canonical connections.
-  Data then exposes native `list/read/write/delete` requests strictly from the authenticated
-  principal capabilities; terminal results are `keys`, `value`, or `deleted` references.
+- `dix/roba/loom` is the only ROBA Loom entry. It combines daemon lifecycle with recursive native
+  Store, Data and target-bound Connections views. Direct token-based Context and Instance
+  connections inventory public token/socket principals and create exact target-bound token or
+  tokenless socket connections. Existing token records remain terminal because their one-time
+  secret cannot be reconstructed. Store and Data also accept the exact tokenless socket variants.
 
 The modeled State composition still accepts exactly one of `context_id` (Owner from the
 DIX registry) or explicit `access`, plus a relative owner-local model path. Direct
 State access also accepts tokenless sockets, but its full-model `set` needs Read.
 
-## Follow recursive ROBA Store and Data in a Python REPL
+## Follow recursive ROBA Store, Data and Connections in a Python REPL
 
 <!-- ROBA_CONNECTION_LOOM_REPL -->
 
 `dix/roba/loom` is the single in-process ROBA Loom entry. A basic connection offers only
-`daemon`; a running capability connection offers `daemon`, `store`, and `data`. Store traverses
-native topology, while Data traverses the same canonical Context and Instance connections and
-then exposes only those key operations allowed by the authenticated native principal. The common
-rhythm is `connection -> store|data -> connect`.
+`daemon`; a running capability connection offers `daemon`, `store`, and `data`. Direct token-based
+Context and Instance connections additionally offer `connections`; tokenless capability-socket
+connections deliberately offer only `store` and `data`. Store traverses native topology, Data
+exposes only key operations allowed by the authenticated native principal, and Connections
+inventories or creates principals for exactly the selected Context or Instance. The common rhythm
+is `connection -> store|data|connections -> connect`.
 
 The walkthrough's `follow` function is deliberately domain-blind: it knows only `execute` and the
 closed `object_id`/`description`/`value` reference shape. The surrounding review script chooses
-references, fills their returned values, and uses the separate token composition only to prepare
-real read-only, write-only, and read-write principals. It imports no ROBA client class.
+references and fills their returned values. It imports no ROBA client class. Existing principals,
+new principal creation and the resulting usable connections all travel through the same Loom.
 
 Start a clean Python REPL with `uv run --frozen --extra roba --extra dev python` and paste this
 single expression. The walkthrough pauses before every effect. Press **Enter** to continue or
-enter **q** to stop; the `finally` block always stops a started daemon, destroys both DIX
+enter **q** to stop; the `finally` block always stops a started daemon, destroys the DIX
 compositions, unloads the modules, and removes the temporary workspace. Diagnostic output is
 English in both language variants so that the executable proof stays byte-identical. The
 walkthrough deliberately prints its ephemeral credentials so that every connection can be
@@ -191,7 +193,7 @@ def confirm(title):
         raise SystemExit(0)
 
 
-temporary = TemporaryDirectory(prefix="dix-roba-data-review-")
+temporary = TemporaryDirectory(prefix="d56-")
 root = Path(temporary.name)
 registry = create_core_component_registry()
 modules = registry.require("module", ModuleComponent)
@@ -201,7 +203,7 @@ created = []
 start_attempted = False
 cleanup_errors = []
 seed = {
-    "daemon_id": "manual-data-review",
+    "daemon_id": "review",
     "runtime_root": str(root / "runtime"),
     "logs_root": str(root / "logs"),
     "timeout": 5.0,
@@ -216,11 +218,6 @@ try:
         owner_scope_id="manual-review",
     )
     created.append("roba_loom")
-    token_tools = compositions.create_instance(
-        CompositionInstanceSpec("token_tools", "dix/roba/token", {}, root),
-        owner_scope_id="manual-review",
-    )
-    created.append("token_tools")
     execute = loom.api.require("execute")
 
     # This is the entire domain-blind consumer. It knows only the public reference keys.
@@ -245,6 +242,24 @@ try:
         connect = pick(follow(data), "connect")
         return follow(connect)
 
+    def connection_inventory(connection_reference):
+        connections = pick(follow(connection_reference), "connections")
+        connect = pick(follow(connections), "connect")
+        return follow(connect)
+
+    def create_scoped(title, parent, object_id, connection_id, **capabilities):
+        form = pick(connection_inventory(parent), object_id)
+        return pick(
+            effect(
+                title,
+                form,
+                connection_id=connection_id,
+                name=connection_id.replace("-", " ").title(),
+                **capabilities,
+            ),
+            "connection",
+        )
+
     def connection_for(secret, *, instance_id=None):
         value = {
             "context_id": context["value"]["context_id"],
@@ -259,17 +274,6 @@ try:
             "description": "Use one explicitly delegated native ROBA connection.",
             "value": value,
         }
-
-    def token(title, token_id, **rights):
-        confirm(title)
-        created = token_tools.api.require("create")(
-            context_access=owner_access,
-            token_id=token_id,
-            **rights,
-        )
-        print(f"created principal {token_id}:")
-        pprint(created, indent=4, sort_dicts=True)
-        return created["token"]
 
     confirm("Enter the Loom through one basic connection")
     connection = pick(execute(seed), "connection")
@@ -315,6 +319,130 @@ try:
         "connection",
     )
 
+    print("direct context targets:", [item["object_id"] for item in follow(context)])
+    print("direct instance targets:", [item["object_id"] for item in follow(child)])
+
+    scoped_context_token = create_scoped(
+        "Create target-bound Context token connection",
+        context,
+        "create_token",
+        "pair",
+        read=True,
+        write=True,
+    )
+    print("created token connection has secret:", "token" in scoped_context_token["value"])
+    scoped_context_socket = create_scoped(
+        "Create target-bound Context socket connection with the same public ID",
+        context,
+        "create_socket",
+        "pair",
+        read=True,
+        write=True,
+    )
+    print("created socket connection has token:", "token" in scoped_context_socket["value"])
+    scoped_instance_token = create_scoped(
+        "Create target-bound Instance token connection",
+        child,
+        "create_token",
+        "ip",
+        read=True,
+        write=True,
+    )
+    scoped_instance_socket = create_scoped(
+        "Create target-bound Instance socket connection with the same public ID",
+        child,
+        "create_socket",
+        "ip",
+        read=True,
+        write=True,
+    )
+
+    current_context_inventory = connection_inventory(context)
+    print(
+        "context connection inventory:",
+        [
+            (item["object_id"], item["value"].get("id", item["value"].get("record", {}).get("id", "")))
+            for item in current_context_inventory
+        ],
+    )
+    existing_token = next(
+        item for item in current_context_inventory
+        if item["object_id"] == "token" and item["value"]["id"] == "pair"
+    )
+    print("existing token has secret:", "token" in existing_token["value"])
+    print("existing token terminal:", follow(existing_token))
+    existing_socket = next(
+        item for item in current_context_inventory
+        if item["object_id"] == "socket" and item["value"]["record"]["id"] == "pair"
+    )
+    reused_socket = pick(follow(existing_socket), "connection")
+    print(
+        "existing socket connection reused:",
+        reused_socket["value"] == scoped_context_socket["value"],
+    )
+    print(
+        "tokenless socket targets:",
+        [item["object_id"] for item in follow(reused_socket)],
+    )
+    print(
+        "instance connection inventory:",
+        [
+            (item["object_id"], item["value"].get("id", item["value"].get("record", {}).get("id", "")))
+            for item in connection_inventory(child)
+        ],
+    )
+
+    scoped_context_token_data = data_offers(scoped_context_token)
+    effect(
+        "Write through the newly created Context token connection",
+        pick(scoped_context_token_data, "write"),
+        key="scoped-token",
+        value={"usable": True},
+    )
+    scoped_context_socket_data = data_offers(reused_socket)
+    socket_readback = pick(
+        effect(
+            "Read through the existing tokenless Context socket connection",
+            pick(scoped_context_socket_data, "read"),
+            key="scoped-token",
+        ),
+        "value",
+    )
+    print("socket readback:", socket_readback["value"])
+    scoped_instance_token_data = data_offers(scoped_instance_token)
+    instance_readback = pick(
+        effect(
+            "Read through the newly created Instance token connection",
+            pick(scoped_instance_token_data, "read"),
+            key="nested",
+        ),
+        "value",
+    )
+    print("scoped instance readback:", instance_readback["value"])
+    scoped_instance_socket_data = data_offers(scoped_instance_socket)
+    effect(
+        "Write through the new tokenless Instance socket connection",
+        pick(scoped_instance_socket_data, "write"),
+        key="scoped-socket",
+        value=11,
+    )
+    confirm("Verify that adding a token to a capability-socket connection is rejected")
+    try:
+        data_offers(
+            {
+                "object_id": "connection",
+                "description": "Deliberately invalid token-at-socket probe.",
+                "value": {
+                    **reused_socket["value"],
+                    "token": scoped_context_token["value"]["token"],
+                },
+            }
+        )
+    except Exception as error:
+        print("expected token-at-socket rejection:", type(error).__name__)
+    else:
+        raise RuntimeError("token-at-socket connection unexpectedly succeeded")
+
     owner_data = data_offers(context)
     print("owner context offers:", [item["object_id"] for item in owner_data])
     effect(
@@ -337,20 +465,26 @@ try:
     )
     print("nested value:", nested["value"])
 
-    context_ro = token("Create Context read-only principal", "context-ro", read=["context"])
-    context_wo = token("Create Context write-only principal", "context-wo", write=["context"])
-    instance_ro = token(
-        "Create Instance read-only principal", "instance-ro", read=["instance:work"]
-    )
-    instance_wo = token(
-        "Create Instance write-only principal", "instance-wo", write=["instance:work"]
-    )
-    instance_rw = token(
+    context_ro = create_scoped(
+        "Create Context read-only principal", context, "create_token", "context-ro", read=True
+    )["value"]["token"]
+    context_wo = create_scoped(
+        "Create Context write-only principal", context, "create_token", "context-wo", write=True
+    )["value"]["token"]
+    instance_ro = create_scoped(
+        "Create Instance read-only principal", child, "create_token", "instance-ro", read=True
+    )["value"]["token"]
+    instance_wo = create_scoped(
+        "Create Instance write-only principal", child, "create_token", "instance-wo", write=True
+    )["value"]["token"]
+    instance_rw = create_scoped(
         "Create Instance read-write principal",
+        child,
+        "create_token",
         "instance-rw",
-        read=["instance:work"],
-        write=["instance:work"],
-    )
+        read=True,
+        write=True,
+    )["value"]["token"]
 
     delegated = {
         "context-ro": connection_for(context_ro),
@@ -409,13 +543,16 @@ try:
     instance_rw_offers = data_offers(delegated["instance-rw"])
     stale_right = pick(instance_rw_offers, "read")
     confirm("Revoke the Instance read-write principal")
-    token_tools.api.require("access")(
-        context_access=owner_access,
-        token_id="instance-rw",
-        read=[],
-        write=[],
-        manage=[],
-        grant=[],
+    # Principal mutation intentionally remains outside the Connections Loom. This direct
+    # native workhorse call exists only to prove that a previously selected request goes stale.
+    token_mutation = compositions.create_instance(
+        CompositionInstanceSpec("token_mutation", "dix/roba/token", {}, root),
+        owner_scope_id="manual-review",
+    )
+    created.append("token_mutation")
+    token_mutation.api.require("access")(
+        context_access=owner_access, token_id="instance-rw",
+        read=[], write=[], manage=[], grant=[],
     )
     confirm("Verify that the revoked read request is rejected")
     try:
@@ -517,7 +654,11 @@ Successful Store effects return only canonical surviving connections. Data `list
 sorted keys-only terminal reference; `read` and `write` return one arbitrary terminal value; and
 `delete` returns only the deleted key. Write performs no readback. Discovery and effects are
 re-evaluated at the selected step, so stale or revoked authority and stale keys fail at the native
-boundary. Data deletion never changes Context or Instance topology.
+boundary. Data deletion never changes Context or Instance topology. Connections discovery returns
+public records in deterministic token/socket order followed by the two create forms. Token create
+returns its secret only in the newly created in-memory connection; later inventory cannot recover
+it. Socket create and existing sockets return tokenless connections that derive their authority
+solely from the capability-socket locator.
 
 ## Boundaries
 

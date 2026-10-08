@@ -25,6 +25,7 @@ def test_bilingual_roba_docs_cover_reduced_capability_contract() -> None:
             "dix/roba/instance", "--state_json",
             "dix/roba/loom",
             "object_id", "description", "value",
+            "connections", "create_token", "create_socket",
         ):
             assert concept in text
         for obsolete in (
@@ -52,7 +53,7 @@ def test_bilingual_roba_loom_repl_is_identical_and_shows_ephemeral_credentials()
         [sys.executable, "-c", english],
         cwd=ROOT,
         text=True,
-        input="\n" * 40,
+        input="\n" * 50,
         capture_output=True,
         check=False,
     )
@@ -61,8 +62,27 @@ def test_bilingual_roba_loom_repl_is_identical_and_shows_ephemeral_credentials()
     assert "entry: connection" in completed.stdout
     assert "stopped offers: ['start']" in completed.stdout
     assert "targets: ['daemon', 'store', 'data']" in completed.stdout
+    assert "direct context targets: ['store', 'data', 'connections']" in completed.stdout
+    assert "direct instance targets: ['store', 'data', 'connections']" in completed.stdout
+    assert "created token connection has secret: True" in completed.stdout
+    assert "created socket connection has token: False" in completed.stdout
+    assert (
+        "context connection inventory: [('token', 'pair'), ('socket', 'pair'), "
+        "('create_token', ''), ('create_socket', '')]"
+    ) in completed.stdout
+    assert "existing token has secret: False" in completed.stdout
+    assert "existing token terminal: []" in completed.stdout
+    assert "existing socket connection reused: True" in completed.stdout
+    assert "tokenless socket targets: ['store', 'data']" in completed.stdout
+    assert (
+        "instance connection inventory: [('token', 'ip'), ('socket', 'ip'), "
+        "('create_token', ''), ('create_socket', '')]"
+    ) in completed.stdout
+    assert "socket readback: {'usable': True}" in completed.stdout
+    assert "scoped instance readback: {'items': [1, 2]}" in completed.stdout
+    assert "expected token-at-socket rejection: TransportError" in completed.stdout
     assert "owner context offers: ['connection', 'list', 'read', 'write', 'delete']" in completed.stdout
-    assert "context keys only: ['atomic', 'nested']" in completed.stdout
+    assert "context keys only: ['atomic', 'nested', 'scoped-token']" in completed.stdout
     assert "nested value: {'items': [1, {'ok': True}]}" in completed.stdout
     assert "'context-ro': ['list', 'read']" in completed.stdout
     assert "'context-wo': ['write', 'delete']" in completed.stdout
@@ -70,23 +90,18 @@ def test_bilingual_roba_loom_repl_is_identical_and_shows_ephemeral_credentials()
     assert "'instance-wo': ['write', 'delete']" in completed.stdout
     assert "'instance-rw': ['list', 'read', 'write', 'delete']" in completed.stdout
     assert "instance nested value: {'items': [1, 2]}" in completed.stdout
-    assert "created principal context-ro:" in completed.stdout
-    assert "created principal context-wo:" in completed.stdout
-    assert "created principal instance-ro:" in completed.stdout
-    assert "created principal instance-wo:" in completed.stdout
-    assert "created principal instance-rw:" in completed.stdout
     assert "expected revoked-access rejection: TransportError" in completed.stdout
     assert "expected stale-key rejection: StateKeyNotFound" in completed.stdout
     assert "context Store/Data equal: True" in completed.stdout
     assert "instance Store/Data equal: True" in completed.stdout
     assert "after stop: connection ['daemon_id', 'logs_root', 'runtime_root', 'timeout']" in completed.stdout
     assert "control token retained: False" in completed.stdout
-    assert completed.stdout.count("clean up:\n> \n") == 27
+    assert completed.stdout.count("clean up:\n> \n") == 36
     assert "<redacted>" not in completed.stdout
     assert "roba-control1" in completed.stdout
     assert "'token': 'roba1." in completed.stdout
-    assert "STEP 27 — Destroy the DIX graph and temporary workspace" in completed.stdout
-    assert "composition destroyed: token_tools" in completed.stdout
+    assert "STEP 36 — Destroy the DIX graph and temporary workspace" in completed.stdout
+    assert "composition destroyed: token_mutation" in completed.stdout
     assert "composition destroyed: roba_loom" in completed.stdout
     assert "temporary workspace removed" in completed.stdout
     assert "roba-control1" not in completed.stderr

@@ -61,7 +61,12 @@ def test_roba_module_loads_exactly_the_reduced_composition_inventory() -> None:
         "daemon",
         "store",
         "data",
+        "connections",
         "connect",
+        "token",
+        "socket",
+        "create_token",
+        "create_socket",
         "create",
         "delete",
         "list",
@@ -77,6 +82,10 @@ def test_roba_module_loads_exactly_the_reduced_composition_inventory() -> None:
     }
     assert "control" not in loom["objects"]
     assert "context" not in loom["objects"]
+    assert not {
+        "token_access", "socket_access", "token_delete", "socket_delete",
+        "principal_delete", "acl",
+    } & set(loom["objects"])
 
 
 def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(tmp_path: Path) -> None:
@@ -102,6 +111,17 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
         "dix/_modules/dix/roba/compositions/loom/connection/control_context/model.toml",
         "dix/_modules/dix/roba/compositions/loom/connection/direct_context/model.toml",
         "dix/_modules/dix/roba/compositions/loom/connection/instance/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/connection/socket_context/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/connection/socket_instance/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/connections/create/socket/context/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/connections/create/socket/instance/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/connections/create/token/context/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/connections/create/token/instance/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/connections/operations.knot.toml",
+        "dix/_modules/dix/roba/compositions/loom/connections/socket/record/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/connections/socket/target/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/connections/token/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/connections/target/strand.toml",
         "dix/_modules/dix/roba/compositions/loom/daemon/operations.knot.toml",
         "dix/_modules/dix/roba/compositions/loom/data/context/delete/model.toml",
         "dix/_modules/dix/roba/compositions/loom/data/context/list/strand.toml",
@@ -111,6 +131,10 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
         "dix/_modules/dix/roba/compositions/loom/data/instance/list/model.toml",
         "dix/_modules/dix/roba/compositions/loom/data/instance/read/strand.toml",
         "dix/_modules/dix/roba/compositions/loom/data/instance/write/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/socket_context/read/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/socket_context/write/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/socket_instance/delete/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/data/socket_instance/list/strand.toml",
         "dix/_modules/dix/roba/compositions/loom/data/deleted/strand.toml",
         "dix/_modules/dix/roba/compositions/loom/data/keys/strand.toml",
         "dix/_modules/dix/roba/compositions/loom/data/operations.knot.toml",
@@ -122,6 +146,8 @@ def test_roba_wheel_contains_the_complete_first_party_module_and_optional_extra(
         "dix/_modules/dix/roba/compositions/loom/store/context/delete/strand.toml",
         "dix/_modules/dix/roba/compositions/loom/store/instance/create/model.toml",
         "dix/_modules/dix/roba/compositions/loom/store/instance/delete/strand.toml",
+        "dix/_modules/dix/roba/compositions/loom/store/socket_instance/create/model.toml",
+        "dix/_modules/dix/roba/compositions/loom/store/socket_instance/delete/strand.toml",
         "dix/_modules/dix/roba/compositions/loom/store/operations.knot.toml",
         "dix/_modules/dix/roba/compositions/loom/store/request/strand.toml",
         "dix/_modules/dix/roba/compositions/loom/store/target/strand.toml",
