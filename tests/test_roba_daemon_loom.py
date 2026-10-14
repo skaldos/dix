@@ -211,7 +211,7 @@ def test_roba_loom_strands_reject_extra_or_wrong_fields_before_effect(tmp_path: 
     execute = instance.api.require("execute")
     config = _config(tmp_path, "invalid")
 
-    with pytest.raises(Exception, match="additional_field"):
+    with pytest.raises(ValueError, match="exact Store variant"):
         execute({**config, "control_token": "must-not-be-input"})
     with pytest.raises(Exception, match="incompatible_type"):
         execute({**config, "timeout": "5"})

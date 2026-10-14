@@ -199,8 +199,8 @@ class Runtime:
         object_id: str | None = None,
     ) -> list[dict[str, object]]:
         if object_id is None:
-            config = self._request(value)
-            return self._validated_references(self._loom(config))
+            connection = self.materialize_connection(value)
+            return self._validated_references(self._loom(connection))
         if object_id == "connection":
             connection = self.materialize_connection(value)
             kind = self._connection_kind(connection)

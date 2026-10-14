@@ -206,6 +206,37 @@ def test_basic_connection_preserves_daemon_path_without_store(tmp_path: Path) ->
     assert not Path(str(config["runtime_root"])).exists()
 
 
+@pytest.mark.parametrize(
+    ("connection", "expected_targets"),
+    [
+        (_config, ["daemon"]),
+        (_capability, ["daemon", "store", "data"]),
+        (_control_context, ["store", "data"]),
+        (_direct_context, ["store", "data", "connections"]),
+        (_instance_connection, ["store", "data", "connections"]),
+        (_socket_context, ["store", "data"]),
+        (_socket_instance, ["store", "data"]),
+    ],
+)
+def test_root_accepts_each_canonical_connection_variant(
+    tmp_path: Path,
+    connection,
+    expected_targets: list[str],
+) -> None:
+    _modules, _compositions, instance = _graph(tmp_path)
+    execute = instance.api.require("execute")
+    value = connection(tmp_path)
+
+    entry = execute(value)
+
+    assert len(entry) == 1
+    _assert_reference(entry[0], "connection")
+    assert entry[0]["value"] == value
+    assert [
+        item["object_id"] for item in execute(entry[0]["value"], "connection")
+    ] == expected_targets
+
+
 def test_capability_offers_daemon_store_and_data_without_reduction(tmp_path: Path) -> None:
     _modules, _compositions, instance = _graph(tmp_path)
     execute = instance.api.require("execute")
@@ -335,8 +366,11 @@ def test_connection_rejects_non_exact_or_invalid_variant(
     tmp_path: Path, value: dict[str, object]
 ) -> None:
     _modules, _compositions, instance = _graph(tmp_path)
-    with pytest.raises(ValueError):
-        instance.api.require("execute")(value, "connection")
+    execute = instance.api.require("execute")
+
+    for object_id in (None, "connection"):
+        with pytest.raises(ValueError):
+            execute(value, object_id)
 
 
 def test_context_discovery_projects_sorted_connections_and_create(tmp_path: Path) -> None:
