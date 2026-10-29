@@ -6,7 +6,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-EXPECTED_ROBA_COMMIT = "4c0b6b970338dc24a142579c9377f0a20dfe604a"
+EXPECTED_ROBA_COMMIT = "13e8da6d6fcb1abd27a72519156d69d4074618ff"
 REPOSITORY = Path(__file__).resolve().parents[2]
 ROBA_REPOSITORY = Path(os.environ.get("DIX_ROBA_SOURCE", REPOSITORY.parent / "roba")).resolve()
 
@@ -530,6 +530,10 @@ def main() -> int:
                     context_id="data", **config,
                 )["owner_token"]
                 locator = str(created["context_locator"])
+                from roba import RobaClient
+                native_enumeration = RobaClient(env={}).context(locator=locator, token=owner)
+                assert native_enumeration.keys() == []
+                assert native_enumeration.instances() == []
                 instance_app = applications.create_instance(
                     ApplicationInstanceSpec("instance", "dix/roba/instance", {}, root),
                     owner_scope_id="wheel",
@@ -538,6 +542,11 @@ def main() -> int:
                     locator=locator, token=owner, instance_id="from-app",
                     state_json='{"value":3}',
                 )["id"] == "from-app"
+                metadata = native_enumeration.instances()
+                assert [item["id"] for item in metadata] == ["from-app"]
+                assert set(metadata[0]) == {"id", "name", "created_at", "updated_at"}
+                assert native_enumeration.with_scope("id:from-app").instances() == metadata
+                assert native_enumeration.with_scope("id:from-app").keys() == ["value"]
                 assert instance_app.api.require("snapshot")(
                     locator=locator, token=owner, instance_id="from-app",
                 )["state"] == {"value": 3}

@@ -676,3 +676,13 @@ No distributed transaction, crash recovery or concurrent-writer guarantee is cla
 ```sh
 uv run --frozen --extra roba python /tmp/dix-roba-cli.py daemon stop --daemon_id work
 ```
+
+### Value-free enumeration
+
+`dix/roba/data.keys()` uses native `ContextApi.keys()` and never loads a State/snapshot.
+`dix/roba/instance.list()` returns only `id`, `name`, `created_at`, `updated_at`, sorted by ID.
+This is an intentional narrowing: use the explicit snapshot operation when State is required.
+There is no legacy alias, old-server snapshot fallback, or owner/environment fallback.
+The public ROBA Loom requests, Object IDs and references stay unchanged. Instance metadata
+listing still requires Context read/owner and exposes only natively visible Instances.
+The Instance CLI remains create/snapshot/delete; no new CLI list command is introduced.

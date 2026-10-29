@@ -97,12 +97,10 @@ class Runtime:
         timeout: float = 5.0,
     ) -> list[str]:
         """Return only deterministic key names from the authorized State scope."""
-        state = self._client(access, instance_id, timeout).state()
-        if not isinstance(state, Mapping) or any(
-            not isinstance(key, str) for key in state
-        ):
-            raise TypeError("ROBA State must be a string-keyed mapping")
-        return sorted(state)
+        keys = self._client(access, instance_id, timeout).keys()
+        if not isinstance(keys, list) or any(not isinstance(key, str) for key in keys):
+            raise TypeError("ROBA key enumeration must return a string list")
+        return sorted(keys)
 
     def _client(self, access: Mapping[str, object], instance_id: str, timeout: float):
         credentials = self.context_access.require("resolve")(access)

@@ -689,3 +689,13 @@ Concurrent-Writer-Garantie.
 ```sh
 uv run --frozen --extra roba python /tmp/dix-roba-cli.py daemon stop --daemon_id work
 ```
+
+### Enumeration ohne Value-Transport
+
+`dix/roba/data.keys()` verwendet nativ `ContextApi.keys()`, keinen State/Snapshot.
+`dix/roba/instance.list()` liefert nur `id`, `name`, `created_at`, `updated_at`, nach ID sortiert.
+Das ist eine bewusste Verengung: State verlangt eine explizite Snapshotoperation. Es gibt keinen
+Legacyalias, Snapshot-Fallback fuer alte Server oder Owner-/Environment-Fallback. Oeffentliche
+ROBA-Loom-Requests, Object-IDs und References bleiben unveraendert. Die Metadatenliste verlangt
+weiterhin Context-Read/Owner und zeigt nur nativ sichtbare Instances. Die Instance-CLI bleibt
+create/snapshot/delete; es entsteht kein neues CLI-Listkommando.

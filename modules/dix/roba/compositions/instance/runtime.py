@@ -94,14 +94,15 @@ class Runtime:
         timeout: float = 5.0,
     ) -> list[dict[str, object]]:
         """List the real Instance topology visible to this Context principal."""
-        snapshot = self._client(context_access, timeout).snapshot()
-        instances = snapshot.get("instances")
-        if not isinstance(instances, Mapping) or any(
-            not isinstance(instance_id, str) or not isinstance(value, Mapping)
-            for instance_id, value in instances.items()
+        instances = self._client(context_access, timeout).instances()
+        fields = {"id", "name", "created_at", "updated_at"}
+        if not isinstance(instances, list) or any(
+            not isinstance(item, Mapping) or set(item) != fields
+            or any(not isinstance(value, str) for value in item.values())
+            for item in instances
         ):
-            raise TypeError("ROBA Context snapshot must contain an Instance mapping")
-        return [dict(instances[instance_id]) for instance_id in sorted(instances)]
+            raise TypeError("ROBA Instance enumeration must contain fixed metadata records")
+        return [dict(item) for item in sorted(instances, key=lambda item: item["id"])]
 
     def delete(self, *, context_access: Mapping[str, object], instance_id: str,
                timeout: float = 5.0) -> dict[str, object]:
