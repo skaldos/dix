@@ -6,7 +6,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-EXPECTED_ROBA_COMMIT = "13e8da6d6fcb1abd27a72519156d69d4074618ff"
+EXPECTED_ROBA_COMMIT = "0d3c8d0a7182829d9ebdab3d452caac0489614c4"
 REPOSITORY = Path(__file__).resolve().parents[2]
 ROBA_REPOSITORY = Path(os.environ.get("DIX_ROBA_SOURCE", REPOSITORY.parent / "roba")).resolve()
 
