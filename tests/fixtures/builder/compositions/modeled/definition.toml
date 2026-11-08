@@ -1,0 +1,5 @@
+name="Definition"
+[fields.name]
+type="string"
+[fields.count]
+type="integer"

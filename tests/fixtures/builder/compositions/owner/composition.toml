@@ -1,0 +1,9 @@
+[composition]
+id = "owner"
+[compositions.boundary]
+use = "local/builder/boundary"
+[compositions.builder]
+use = "dix/builder/create"
+config = { contract = "boundary", handler = "make" }
+export = ["validate", "create"]
+[functions.make]

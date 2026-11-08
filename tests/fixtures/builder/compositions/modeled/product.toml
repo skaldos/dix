@@ -1,0 +1,5 @@
+name="Product"
+[fields.label]
+type="string"
+[fields.size]
+type="integer"

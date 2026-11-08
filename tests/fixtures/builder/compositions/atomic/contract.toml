@@ -1,0 +1,6 @@
+[strand]
+id="atomic"
+[input]
+type="string"
+[output]
+type="integer"

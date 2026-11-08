@@ -1,0 +1,11 @@
+[composition]
+id = "create"
+
+[components]
+owner = "composition_owner"
+
+[functions.validate]
+description = "Validate one definition through the owner-local input contract."
+
+[functions.create]
+description = "Create one product through input, owner handler and output boundaries."
