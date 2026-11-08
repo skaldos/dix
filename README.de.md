@@ -194,12 +194,14 @@ Das Multi-Application-CLI-Beispiel steht in
 
 ## First-Party-Module
 
-Das Wheel enthaelt drei explizit ladbare Module als Package Data:
+Das Wheel enthaelt fuenf explizit ladbare Module als Package Data:
 
 | Modul | Zweck | Extra |
 | --- | --- | --- |
 | `dix/cli` | Projiziert explizit uebergebene Application-APIs in einen Typer-Command-Tree. | `cli` |
 | `dix/state` | Baut lokale Pydantic-basierte State-Modelle mit expliziten `get`- und `set`-Grenzen. | `state` |
+| `dix/norn` | Stellt composition-lokale Wertgrenzen, Knots und geschlossene ObjectReferences/Looms bereit. | keines |
+| `dix/builder` | Erzeugt lokale Products ueber owner-gebundene Input-/Handler-/Outputphasen und optionalen festen Loom. | keines |
 | `dix/roba` | Komponiert DIX-Applications mit dem eigenstaendig verantworteten ephemeren State-Service ROBA. | `roba` |
 
 Installiere nur die optionalen Abhaengigkeiten, die du wirklich brauchst:

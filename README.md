@@ -190,12 +190,14 @@ example.
 
 ## First-party modules
 
-The wheel includes three explicitly loadable modules as package data:
+The wheel includes five explicitly loadable modules as package data:
 
 | Module | Purpose | Extra |
 | --- | --- | --- |
 | `dix/cli` | Projects explicitly supplied application APIs into a Typer command tree. | `cli` |
 | `dix/state` | Builds local Pydantic-backed state models with explicit `get` and `set` boundaries. | `state` |
+| `dix/norn` | Provides composition-local value boundaries, Knots and closed ObjectReferences/Looms. | none |
+| `dix/builder` | Creates local products through owner-bound input/handler/output phases, with an optional fixed Loom. | none |
 | `dix/roba` | Composes DIX applications with the independently owned ROBA ephemeral-state service. | `roba` |
 
 Install only the optional dependencies you need:

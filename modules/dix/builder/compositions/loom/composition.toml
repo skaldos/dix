@@ -1,0 +1,11 @@
+[composition]
+id = "loom"
+
+[components]
+owner = "composition_owner"
+
+[compositions.reference]
+use = "dix/norn/object_reference"
+
+[functions.execute]
+description = "Offer create, create one local product, or end at its terminal reference."

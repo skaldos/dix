@@ -2,8 +2,8 @@ class LocalProduct:
     def __init__(self, definition): self.definition = definition
 
 class Runtime:
-    def __init__(self, *, context, config, boundary, builder):
-        self.boundary, self.builder = boundary, builder
+    def __init__(self, *, context, config, boundary, builder, loom):
+        self.boundary, self.builder, self.loom = boundary, builder, loom
         self.raise_handler = False
         self.failure = LookupError("handler-phase")
         self.local = False
@@ -16,3 +16,5 @@ class Runtime:
         return product
     def validate(self, value): return self.builder.require("validate")(value)
     def create(self, value): return self.builder.require("create")(value)
+    def execute(self, value, object_id=None):
+        return self.loom.require("execute")(value, object_id)

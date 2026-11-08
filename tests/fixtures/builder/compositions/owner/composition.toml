@@ -7,3 +7,8 @@ use = "dix/builder/create"
 config = { contract = "boundary", handler = "make" }
 export = ["validate", "create"]
 [functions.make]
+
+[compositions.loom]
+use = "dix/builder/loom"
+config = { builder = "builder", create_description = "Create local product", product_description = "Local product" }
+[functions.execute]
