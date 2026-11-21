@@ -21,7 +21,7 @@ def execute(python, script, mode, cwd, *, source=None):
     env['PYTHONDONTWRITEBYTECODE'] = '1'
     if source is not None:
         env['PYTHONPATH'] = str(source / 'src')
-    result = subprocess.run([str(python), *(['-I'] if mode == 'wheel' else []), str(script), mode],
+    result = subprocess.run([str(python), *(['-I', '-B'] if mode == 'wheel' else []), str(script), mode],
                             cwd=cwd, env=env, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     proof = json.loads(result.stdout)
